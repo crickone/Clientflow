@@ -31,7 +31,7 @@ export function Tooltip({
             background: "var(--surface-3)",
             border: "1px solid var(--hairline)",
             color: "var(--text-primary)",
-            fontSize: 12,
+            fontSize: 13,
             padding: "5px 9px",
             borderRadius: "var(--radius-sm)",
             boxShadow: "var(--shadow-3)",

@@ -120,7 +120,7 @@ export const SOCIAL_WIDGETS = {
       <div>
         <CollectingNote since={d.since} />
         {d.data.length < 2 ? (
-          <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>The chart fills in as a count is taken each day.</div>
+          <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>The chart fills in as a count is taken each day.</div>
         ) : (
           <SeriesChart
             data={d.data}

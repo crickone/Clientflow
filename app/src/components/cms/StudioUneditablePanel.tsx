@@ -23,7 +23,7 @@ export function StudioUneditablePanel({ reason }: { reason: string }) {
           style={{
             letterSpacing: "0.08em",
             textTransform: "uppercase",
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: 600,
             color: "#b45309",
             margin: "0 0 12px",
@@ -31,7 +31,7 @@ export function StudioUneditablePanel({ reason }: { reason: string }) {
         >
           Cannot edit this page here
         </p>
-        <p style={{ fontSize: 15, lineHeight: 1.5, margin: 0, color: "#3f3f3f" }}>{reason}</p>
+        <p style={{ fontSize: 16, lineHeight: 1.5, margin: 0, color: "#3f3f3f" }}>{reason}</p>
       </div>
     </div>
   );

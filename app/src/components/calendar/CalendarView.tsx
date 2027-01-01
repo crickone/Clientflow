@@ -66,7 +66,7 @@ export function CalendarView({
             <Button variant="ghost" size="icon" aria-label="Next month"><ChevronRight size={16} /></Button>
           </Tooltip>
         </Link>
-        <h2 style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", margin: "0 6px" }}>{label}</h2>
+        <h2 style={{ fontSize: 19, fontWeight: 600, color: "var(--text-primary)", margin: "0 6px" }}>{label}</h2>
         <Link href={`/calendar?m=${thisMonth}`}>
           <Button variant="ghost" size="sm">Today</Button>
         </Link>
@@ -81,7 +81,7 @@ export function CalendarView({
           {/* Weekday header */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, marginBottom: 1 }}>
             {WEEKDAYS.map((d) => (
-              <div key={d} style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-tertiary)", padding: "6px 8px", textAlign: "center" }}>
+              <div key={d} style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-tertiary)", padding: "6px 8px", textAlign: "center" }}>
                 {d}
               </div>
             ))}
@@ -108,7 +108,7 @@ export function CalendarView({
                   <div style={{ display: "flex", justifyContent: "flex-end" }}>
                     <span
                       style={{
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: c.isToday ? 700 : 500,
                         color: c.isToday ? "var(--accent-contrast)" : c.inMonth ? "var(--text-secondary)" : "var(--text-tertiary)",
                         background: c.isToday ? "var(--accent)" : "transparent",
@@ -136,7 +136,7 @@ export function CalendarView({
                         background: "var(--surface-2)",
                         borderLeft: `3px solid ${e.color || "var(--accent)"}`,
                         color: "var(--text-primary)",
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         cursor: "pointer",
                         overflow: "hidden",
                         textOverflow: "ellipsis",
@@ -149,7 +149,7 @@ export function CalendarView({
                     </button>
                   ))}
                   {dayEvents.length > 3 && (
-                    <span style={{ fontSize: 11, color: "var(--text-tertiary)", paddingLeft: 4 }}>+{dayEvents.length - 3} more</span>
+                    <span style={{ fontSize: 12, color: "var(--text-tertiary)", paddingLeft: 4 }}>+{dayEvents.length - 3} more</span>
                   )}
                 </div>
               );
@@ -220,7 +220,7 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
     borderRadius: "var(--radius)",
     padding: "10px 14px",
     color: "var(--text-primary)",
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: "inherit",
     outline: "none",
   };
@@ -251,7 +251,7 @@ function EventDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) 
               </>
             )}
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-secondary)", fontSize: 14 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-secondary)", fontSize: 15 }}>
             <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} disabled={pending} />
             All day
           </label>

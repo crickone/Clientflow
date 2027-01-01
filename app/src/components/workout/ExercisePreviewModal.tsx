@@ -69,7 +69,7 @@ function PreviewBody({ exercise }: { exercise: ExerciseLibRow }) {
               )}
             </div>
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center" }}>
+          <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", textAlign: "center" }}>
             No video for this exercise yet.
           </div>
         </div>
@@ -79,7 +79,7 @@ function PreviewBody({ exercise }: { exercise: ExerciseLibRow }) {
 }
 
 const chip: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: 11.5,
   padding: "1px 7px",
   borderRadius: 5,
   background: "var(--surface-2)",

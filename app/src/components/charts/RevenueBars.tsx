@@ -37,7 +37,7 @@ export function RevenueBars({ data, height = 220, highlightDay, currencySymbol =
           <CartesianGrid vertical={false} stroke="var(--hairline)" />
           <XAxis
             dataKey="day"
-            tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+            tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
             tickFormatter={(d: string) => (data.length <= 10 ? formatShortDateLabel(d) : d.slice(8))}
             axisLine={false}
             tickLine={false}
@@ -45,7 +45,7 @@ export function RevenueBars({ data, height = 220, highlightDay, currencySymbol =
             minTickGap={16}
           />
           <YAxis
-            tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+            tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
             axisLine={false}
             tickLine={false}
             width={52}
@@ -60,7 +60,7 @@ export function RevenueBars({ data, height = 220, highlightDay, currencySymbol =
                 value: `Avg ${formatCompactCurrency(Math.round(avg), currencySymbol)}`,
                 position: "insideTopRight",
                 fill: "var(--text-tertiary)",
-                fontSize: 10.5,
+                fontSize: 11.5,
               }}
             />
           )}

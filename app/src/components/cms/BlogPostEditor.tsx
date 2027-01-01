@@ -245,14 +245,14 @@ export function BlogPostEditor({
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Badge tone={published ? "green" : scheduled ? "amber" : "neutral"}>{post.publishState}</Badge>
             {scheduled && post.scheduledFor && (
-              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+              <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
                 {formatScheduledFor(post.scheduledFor)}
               </span>
             )}
             {post.status === "failed" && <Badge tone="red">generation failed</Badge>}
           </div>
           {post.error && (
-            <p style={{ color: "#f85149", fontSize: 12 }}>{post.error}</p>
+            <p style={{ color: "#f85149", fontSize: 13 }}>{post.error}</p>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {published ? (
@@ -326,7 +326,7 @@ export function BlogPostEditor({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
               }}
             >

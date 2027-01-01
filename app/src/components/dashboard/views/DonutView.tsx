@@ -21,7 +21,7 @@ export function DonutView({
 }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (total === 0) {
-    return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{empty}</div>;
+    return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{empty}</div>;
   }
 
   return (
@@ -65,7 +65,7 @@ export function DonutView({
         >
           <strong
             style={{
-              fontSize: 20,
+              fontSize: 21,
               fontWeight: 700,
               color: "var(--text-primary)",
               fontVariantNumeric: "tabular-nums",
@@ -77,7 +77,7 @@ export function DonutView({
           <span
             style={{
               fontFamily: "var(--font-mono), monospace",
-              fontSize: 9.5,
+              fontSize: 10.5,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: "var(--text-tertiary)",
@@ -132,7 +132,7 @@ export function DonutView({
             display: "flex",
             alignItems: "center",
             gap: 9,
-            fontSize: 12.5,
+            fontSize: 13.5,
           };
           return d.href ? (
             <Link

@@ -194,7 +194,7 @@ export function SlideColorPicker({
                       color: active
                         ? "var(--text-primary)"
                         : "var(--text-secondary)",
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: 500,
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -217,7 +217,7 @@ export function SlideColorPicker({
               <p
                 style={{
                   margin: 0,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   lineHeight: 1.4,
                 }}
@@ -400,7 +400,7 @@ function ColorField({
             borderRadius: "var(--radius-field)",
             padding: "6px 9px",
             color: "var(--text-primary)",
-            fontSize: 12,
+            fontSize: 13,
             fontFamily: "var(--font-mono), ui-monospace, monospace",
           }}
         />

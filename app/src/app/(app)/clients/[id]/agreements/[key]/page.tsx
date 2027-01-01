@@ -37,7 +37,7 @@ export default async function AgreedCopyPage(props: { params: Promise<{ id: stri
         <DocText body={row.body} />
       </Card>
       {row.userAgent && (
-        <p className="cp-origin" style={{ marginTop: 12, fontSize: 12 }}>
+        <p className="cp-origin" style={{ marginTop: 12, fontSize: 13 }}>
           Device: {row.userAgent}
         </p>
       )}

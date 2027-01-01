@@ -82,13 +82,13 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
         <div style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 32, alignItems: "center" }}>
           <ProgressRing value={hydrated ? stats.overall : 0} max={100} size={96} />
           <div>
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 500, marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 500, marginBottom: 6 }}>
               Overall progress
             </div>
-            <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 28, textTransform: "uppercase", color: "var(--text-primary)" }}>
+            <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 29, textTransform: "uppercase", color: "var(--text-primary)" }}>
               {stats.modulesRead}/{lessons.length} modules · {stats.flashcardsLearned}/{totalFlashcards} cards · {stats.roleplaysAced}/{totalRoleplays} scenarios aced
             </div>
-            <div style={{ marginTop: 8, color: "var(--text-secondary)", fontSize: 13 }}>
+            <div style={{ marginTop: 8, color: "var(--text-secondary)", fontSize: 14 }}>
               Quiz: {stats.totalQuizScore}/{stats.totalQuizMax} {stats.totalQuizMax > 0 && `(${Math.round((stats.totalQuizScore / stats.totalQuizMax) * 100)}%)`}
             </div>
           </div>
@@ -132,7 +132,7 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
           <h2
             style={{
               fontFamily: "var(--font-heading), sans-serif",
-              fontSize: 22,
+              fontSize: 23,
               textTransform: "uppercase",
               color: "var(--text-primary)",
               fontWeight: 400,
@@ -140,7 +140,7 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
           >
             The 9 Modules
           </h2>
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
             Work through in order — each builds on the last
           </div>
         </div>
@@ -160,7 +160,7 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 13, color: "var(--text-tertiary)", letterSpacing: "0.08em" }}>
+                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 14, color: "var(--text-tertiary)", letterSpacing: "0.08em" }}>
                       {l.number}
                     </div>
                     {hydrated && read ? (
@@ -172,7 +172,7 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
                   <div
                     style={{
                       fontFamily: "var(--font-heading), sans-serif",
-                      fontSize: 19,
+                      fontSize: 20,
                       textTransform: "uppercase",
                       color: "var(--text-primary)",
                       lineHeight: 1.1,
@@ -181,10 +181,10 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
                   >
                     {l.title}
                   </div>
-                  <p style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.55, marginBottom: 14, minHeight: 38 }}>
+                  <p style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.55, marginBottom: 14, minHeight: 38 }}>
                     {l.summary}
                   </p>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-tertiary)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, color: "var(--text-tertiary)" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       <ClipboardList size={13} /> {quizText}
                     </span>
@@ -201,11 +201,11 @@ export function OverviewClient({ lessons, totalFlashcards, totalRoleplays }: Pro
       <Card style={{ padding: 28, background: "var(--surface-1)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 12 }}>
           <Trophy size={20} strokeWidth={1.75} />
-          <h3 style={{ fontFamily: "var(--font-heading), sans-serif", textTransform: "uppercase", fontSize: 16, color: "var(--text-primary)", fontWeight: 400 }}>
+          <h3 style={{ fontFamily: "var(--font-heading), sans-serif", textTransform: "uppercase", fontSize: 17, color: "var(--text-primary)", fontWeight: 400 }}>
             Master the programme
           </h3>
         </div>
-        <p style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6, maxWidth: 720 }}>
+        <p style={{ fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.6, maxWidth: 720 }}>
           You'll be ready for live calls when you can: read all 9 modules, pass every quiz with 80%+, mark 80%+ of flashcards as mastered,
           and ace at least 4 of the {totalRoleplays} roleplay scenarios. The Condition Lookup is your reference — keep it open during calls.
         </p>
@@ -219,9 +219,9 @@ function QuickJump({ href, icon: Icon, label, sub }: { href: string; icon: typeo
     <Link href={href} style={{ display: "block" }}>
       <Card style={{ padding: 22, cursor: "pointer" }}>
         <Icon size={20} strokeWidth={1.75} style={{ marginBottom: 14 }} />
-        <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", marginBottom: 4 }}>{label}</div>
-        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{sub}</div>
-        <div style={{ marginTop: 14, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+        <div style={{ fontSize: 16, fontWeight: 500, color: "var(--text-primary)", marginBottom: 4 }}>{label}</div>
+        <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{sub}</div>
+        <div style={{ marginTop: 14, color: "var(--text-secondary)", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14 }}>
           Open <ArrowRight size={13} />
         </div>
       </Card>

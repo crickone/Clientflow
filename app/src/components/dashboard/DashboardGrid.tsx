@@ -136,7 +136,7 @@ export function DashboardGrid({
         ref: { key: entry.key, size: entry.defaultSize },
         title: entry.title,
         node: (
-          <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
+          <div style={{ color: "var(--text-tertiary)", fontSize: 14 }}>
             {entry.description} It will load when you save.
           </div>
         ),
@@ -167,7 +167,7 @@ export function DashboardGrid({
             background: "var(--surface-1)",
           }}
         >
-          <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+          <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>
             Drag any tile to move it. Change a tile&rsquo;s size or remove it from its header.
           </span>
           <div style={{ display: "flex", gap: 8 }}>
@@ -183,11 +183,11 @@ export function DashboardGrid({
           </div>
         </div>
       )}
-      {error && <div style={{ color: "#ef4444", fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {error && <div style={{ color: "#ef4444", fontSize: 14, marginBottom: 12 }}>{error}</div>}
 
       {view.length === 0 && (
         <Card style={{ textAlign: "center", padding: 32, marginBottom: 32 }}>
-          <div style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 12 }}>This tab is empty.</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 15, marginBottom: 12 }}>This tab is empty.</div>
           <Button
             size="sm"
             onClick={() => {
@@ -316,7 +316,7 @@ function Tile({
                     onClick={() => onSize(s)}
                     aria-pressed={item.ref.size === s}
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       padding: "2px 6px",
                       borderRadius: 6,
@@ -388,10 +388,10 @@ function AddWidgetSheet({
             style={{ paddingLeft: 32 }}
           />
         </div>
-        {groups.length === 0 && <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>No widgets match.</div>}
+        {groups.length === 0 && <div style={{ color: "var(--text-tertiary)", fontSize: 14 }}>No widgets match.</div>}
         {groups.map(([label, list]) => (
           <div key={label} style={{ marginBottom: 18 }}>
-            <div style={{ fontSize: 11, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 8 }}>
+            <div style={{ fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 8 }}>
               {label}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -409,8 +409,8 @@ function AddWidgetSheet({
                     cursor: "pointer",
                   }}
                 >
-                  <div style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>{c.title}</div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, marginTop: 2 }}>{c.description}</div>
+                  <div style={{ color: "var(--text-primary)", fontSize: 15, fontWeight: 500 }}>{c.title}</div>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, marginTop: 2 }}>{c.description}</div>
                 </button>
               ))}
             </div>

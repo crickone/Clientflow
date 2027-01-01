@@ -180,7 +180,7 @@ export const SALES_WIDGETS = {
     },
     render: (data: Awaited<ReturnType<typeof wonLostSeries>>) =>
       data.every((r) => r.Won === 0 && r.Lost === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No leads won or lost in this period.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No leads won or lost in this period.</div>
       ) : (
         <SeriesChart
           data={data}

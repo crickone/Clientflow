@@ -53,10 +53,10 @@ export default async function DevPayPage(props: { params: Promise<{ ref: string 
     <div className="app-page" style={{ maxWidth: 480 }}>
       <Card style={{ padding: 28 }}>
         <CardLabel>Dev payment gateway (simulated)</CardLabel>
-        <h1 style={{ fontSize: 22, margin: "6px 0 4px", color: "var(--text-primary)" }}>
+        <h1 style={{ fontSize: 23, margin: "6px 0 4px", color: "var(--text-primary)" }}>
           {s.amount_cents != null ? `Pay ${tl.formatCentsExact(s.amount_cents)}` : "Save card"}
         </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: 13.5, lineHeight: 1.55 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55 }}>
           No real gateway is configured — choose an outcome to simulate the hosted card page.
         </p>
         <form action={decide} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 18 }}>

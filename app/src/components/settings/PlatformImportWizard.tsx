@@ -89,7 +89,7 @@ export function PlatformImportWizard({
     <div style={{ display: "grid", gap: 18 }}>
       {/* Export guide */}
       <Card style={{ padding: 20 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 10 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)", marginBottom: 10 }}>
           How to export from {spec.name}
         </div>
         <ol
@@ -98,7 +98,7 @@ export function PlatformImportWizard({
             paddingLeft: 20,
             display: "grid",
             gap: 6,
-            fontSize: 13.5,
+            fontSize: 14.5,
             color: "var(--text-secondary)",
             lineHeight: 1.55,
           }}
@@ -147,10 +147,10 @@ export function PlatformImportWizard({
               <FileUp size={18} />
             </span>
             <div>
-              <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 {fileName ?? `Upload your ${spec.name} CSV export`}
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                 Existing people are matched by email or phone and updated without creating duplicates.
               </div>
             </div>
@@ -166,7 +166,7 @@ export function PlatformImportWizard({
       {detectedOther && (
         <Card style={{ padding: 14, borderColor: "var(--warning)", background: "var(--warning-soft)" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: "var(--text-primary)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14.5, color: "var(--text-primary)" }}>
               <AlertCircle size={16} style={{ color: "var(--warning)", flexShrink: 0 }} />
               <span>
                 These headers look like a <strong>{detectedOther.name}</strong> export.
@@ -186,7 +186,7 @@ export function PlatformImportWizard({
         <Card style={{ padding: 22, borderColor: "var(--success)", background: "var(--success-soft)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
             <CheckCircle2 size={20} style={{ color: "var(--success)" }} />
-            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
+            <div style={{ fontSize: 17, fontWeight: 600, color: "var(--text-primary)" }}>
               {spec.name} import complete
             </div>
           </div>
@@ -215,10 +215,10 @@ export function PlatformImportWizard({
         <Card style={{ padding: 22, display: "grid", gap: 18 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
             <div>
-              <div style={{ fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 16.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 Dry-run preview
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                 Nothing has been written yet. Review the mapped rows below and click Import.
               </div>
             </div>
@@ -252,7 +252,7 @@ export function PlatformImportWizard({
                 gap: 10,
               }}
             >
-              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                 Detected active membership plans ({preview.distinctPlans.length})
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -265,7 +265,7 @@ export function PlatformImportWizard({
                   );
                 })}
               </div>
-              <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
+              <div style={{ display: "grid", gap: 6, fontSize: 14, color: "var(--text-secondary)" }}>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                   <input
                     type="checkbox"
@@ -289,7 +289,7 @@ export function PlatformImportWizard({
           )}
 
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)" }}>
                   <th style={{ padding: "8px 10px" }}>Name</th>
@@ -331,7 +331,7 @@ export function PlatformImportWizard({
               </tbody>
             </table>
             {preview.rows.length > 8 && (
-              <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-tertiary)" }}>
+              <div style={{ marginTop: 8, fontSize: 13, color: "var(--text-tertiary)" }}>
                 Showing first 8 of {preview.rows.length.toLocaleString()} rows.
               </div>
             )}
@@ -354,8 +354,8 @@ function MetricTile({ label, value }: { label: string; value: number }) {
         gap: 2,
       }}
     >
-      <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{label}</span>
-      <strong style={{ fontSize: 20, fontWeight: 700, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+      <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{label}</span>
+      <strong style={{ fontSize: 21, fontWeight: 700, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
         {value.toLocaleString()}
       </strong>
     </div>

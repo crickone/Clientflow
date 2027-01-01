@@ -47,8 +47,8 @@ export function CmsSiteNav({
           <ChevronLeft size={15} strokeWidth={2} />
           Website
         </Link>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>/</span>
-        <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>/</span>
+        <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>
           {siteName}
         </span>
       </div>

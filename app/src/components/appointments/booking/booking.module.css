@@ -50,7 +50,7 @@
   display: inline-flex;
   align-items: center;
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
   cursor: pointer;
   text-decoration: underline;
@@ -62,7 +62,7 @@
 }
 .muted {
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .link:focus-visible,
 .chip:focus-visible,
@@ -84,7 +84,7 @@
 }
 .chip {
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   padding: 9px 16px;
   min-height: 38px;
@@ -109,7 +109,7 @@
   color: var(--bk-ok-ink);
 }
 .chipSm {
-  font-size: 12.5px;
+  font-size: 13.5px;
   padding: 7px 14px;
   min-height: 34px;
 }
@@ -130,18 +130,18 @@
   place-items: center;
   font-family: var(--font-heading), sans-serif;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-primary);
   flex-shrink: 0;
 }
 .whoName {
   font-weight: 600;
-  font-size: 16px;
+  font-size: 17px;
   color: var(--text-primary);
 }
 .whoSub {
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .results {
   margin-top: 10px;
@@ -158,7 +158,7 @@
   cursor: pointer;
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
 }
 .result:hover {
   border-color: var(--hairline-strong);
@@ -194,13 +194,13 @@
   place-items: center;
   color: var(--bk-ok-ink);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
   flex-shrink: 0;
 }
 .prepaidText {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--text-secondary);
 }
 .prepaidText b {
@@ -213,7 +213,7 @@
   margin-top: 16px;
 }
 .group {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-tertiary);
   margin: 0 0 8px;
 }
@@ -248,16 +248,16 @@
 }
 .tileName {
   font-weight: 500;
-  font-size: 14px;
+  font-size: 15px;
 }
 .tileMeta {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-tertiary);
   white-space: nowrap;
 }
 .tag {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--bk-ok-ink);
@@ -269,7 +269,7 @@
   margin-top: 14px;
   align-items: center;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
 }
 .seg {
@@ -285,7 +285,7 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   padding: 7px 14px;
   border-radius: 999px;
@@ -320,13 +320,13 @@
 }
 .dayName {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 .dayNum {
   font-family: var(--font-heading), sans-serif;
   font-weight: 600;
-  font-size: 17px;
+  font-size: 18px;
 }
 .day:not(.dayOn):not(:disabled):hover {
   border-color: var(--hairline-strong);
@@ -340,7 +340,7 @@
   cursor: not-allowed;
 }
 .period {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-tertiary);
   margin: 12px 0 8px;
 }
@@ -354,7 +354,7 @@
 }
 .slot {
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--hairline);
@@ -392,18 +392,18 @@
   text-decoration: line-through;
 }
 .slotTag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--warning);
   white-space: nowrap;
 }
 .hint {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-tertiary);
   margin-top: 12px;
 }
 .warn {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--warning);
   margin-top: 8px;
 }
@@ -440,7 +440,7 @@
   border-radius: var(--radius);
   cursor: pointer;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 15px;
 }
 .optionOn {
   border-color: var(--bk-sel);
@@ -456,7 +456,7 @@
 }
 .optionSub {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 4px;
 }
 .stack {
@@ -474,7 +474,7 @@
 }
 .fieldLabel {
   display: block;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   margin-bottom: 6px;
 }
@@ -482,7 +482,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 .msgOk {
   color: var(--bk-ok-ink);
@@ -504,13 +504,13 @@
   background: var(--warning-soft);
 }
 .splitTitle {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
   margin-bottom: 6px;
 }
 .splitText {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   margin-bottom: 12px;
 }
@@ -527,7 +527,7 @@
   margin: 0 0 14px;
   font-family: var(--font-heading), sans-serif;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 17px;
   color: var(--text-primary);
 }
 .row {
@@ -536,7 +536,7 @@
   gap: 12px;
   padding: 9px 0;
   border-top: 1px solid var(--hairline);
-  font-size: 14px;
+  font-size: 15px;
 }
 .rowKey {
   color: var(--text-tertiary);
@@ -562,28 +562,28 @@
 }
 .totalKey {
   color: var(--text-tertiary);
-  font-size: 14px;
+  font-size: 15px;
 }
 .totalValue {
   font-family: var(--font-heading), sans-serif;
   font-weight: 600;
-  font-size: 26px;
+  font-size: 27px;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 .struck {
   text-decoration: line-through;
   color: var(--text-tertiary);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 400;
   margin-right: 8px;
 }
 .notePaid {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--bk-ok-ink);
 }
 .noteDue {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-tertiary);
 }
 .book {
@@ -610,13 +610,13 @@
 .barText {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
 }
 .barTitle {
   display: block;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;

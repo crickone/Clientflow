@@ -251,7 +251,7 @@ export function LogoLoader({ label = "Switching account" }: { label?: string }) 
         }
         .aa-loader-label {
           font-family: var(--font-mono), ui-monospace, monospace;
-          font-size: 11px;
+          font-size: 12px;
           letter-spacing: 0.16em;
           text-transform: uppercase;
           color: var(--text-tertiary);

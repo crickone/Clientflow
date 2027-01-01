@@ -191,7 +191,7 @@ export function GaaPitchBoard({
               display: "inline-flex",
               alignItems: "center",
               gap: 7,
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 600,
               color: "rgba(255,255,255,0.88)",
               padding: "4px 11px",
@@ -206,7 +206,7 @@ export function GaaPitchBoard({
           </span>
           <span
             style={{
-              fontSize: 11.5,
+              fontSize: 12.5,
               fontWeight: 500,
               color: "rgba(255,255,255,0.74)",
               padding: "3px 10px",
@@ -398,7 +398,7 @@ export function GaaPitchBoard({
                               : "2px dashed rgba(255, 255, 255, 0.34)",
                           color: shownName ? "#FFFFFF" : "rgba(255, 255, 255, 0.62)",
                           fontWeight: 700,
-                          fontSize: compact ? 14 : 16,
+                          fontSize: compact ? 15 : 17,
                           boxShadow: discShadow,
                         }}
                       >
@@ -434,7 +434,7 @@ export function GaaPitchBoard({
                             position: "absolute",
                             top: -5,
                             right: -10,
-                            fontSize: 9.5,
+                            fontSize: 10.5,
                             fontWeight: 800,
                             padding: "1px 5px",
                             borderRadius: 6,
@@ -482,7 +482,7 @@ export function GaaPitchBoard({
                         <>
                           <div
                             style={{
-                              fontSize: compact ? 12 : 13.5,
+                              fontSize: compact ? 13 : 14.5,
                               fontWeight: 600,
                               color: isMe ? "#fde047" : "#FFFFFF",
                               textShadow: "0 1px 4px rgba(0,0,0,0.92), 0 0 12px rgba(0,0,0,0.65)",
@@ -496,7 +496,7 @@ export function GaaPitchBoard({
                           </div>
                           <div
                             style={{
-                              fontSize: 10.5,
+                              fontSize: 11.5,
                               fontWeight: 600,
                               color: injured ? "#FCA5A5" : "rgba(255, 255, 255, 0.68)",
                               textShadow: "0 1px 3px rgba(0,0,0,0.88)",
@@ -510,7 +510,7 @@ export function GaaPitchBoard({
                         <>
                           <div
                             style={{
-                              fontSize: 12,
+                              fontSize: 13,
                               fontWeight: 600,
                               color: "rgba(255, 255, 255, 0.72)",
                               textShadow: "0 1px 3px rgba(0,0,0,0.85)",
@@ -521,7 +521,7 @@ export function GaaPitchBoard({
                           {editable && (
                             <div
                               style={{
-                                fontSize: 10.5,
+                                fontSize: 11.5,
                                 color: "rgba(255, 255, 255, 0.45)",
                                 textShadow: "0 1px 2px rgba(0,0,0,0.8)",
                               }}
@@ -561,9 +561,9 @@ export function GaaPitchBoard({
             }}
           >
             <div>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Substitutes</div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Substitutes</div>
               {editable && (
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                   Drag any sub directly onto the pitch to swap with a starter
                 </div>
               )}
@@ -677,7 +677,7 @@ export function GaaPitchBoard({
                       background: shownName ? jerseyBg : "var(--surface-3)",
                       border: `1.5px solid ${shownName ? jerseyAccent : "var(--hairline-strong)"}`,
                       color: shownName ? "#FFFFFF" : "var(--text-tertiary)",
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: 700,
                       display: "inline-flex",
                       alignItems: "center",
@@ -692,7 +692,7 @@ export function GaaPitchBoard({
                     style={{
                       flex: 1,
                       minWidth: 0,
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: shownName ? 500 : 400,
                       color: shownName ? "var(--text-primary)" : "var(--text-tertiary)",
                       whiteSpace: "nowrap",
@@ -769,7 +769,7 @@ export function GaaPitchBoard({
               border: `3px solid ${jerseyAccent}`,
               color: "#FFFFFF",
               fontWeight: 700,
-              fontSize: 17,
+              fontSize: 18,
               fontVariantNumeric: "tabular-nums",
               display: "flex",
               alignItems: "center",
@@ -790,7 +790,7 @@ export function GaaPitchBoard({
               background: "rgba(8, 14, 11, 0.88)",
               border: `1px solid ${activeDrag.magnetSlot ? jerseyAccent : "rgba(255,255,255,0.2)"}`,
               color: "#FFFFFF",
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 600,
               whiteSpace: "nowrap",
               boxShadow: "0 6px 18px rgba(0,0,0,0.55)",
@@ -801,7 +801,7 @@ export function GaaPitchBoard({
           >
             <span>{formatPitchName(activeDrag.playerName)}</span>
             {activeDrag.magnetSlot != null && activeDrag.magnetSlot !== activeDrag.sourceSlot && (
-              <span style={{ color: jerseyAccent, fontSize: 10.5, fontWeight: 700 }}>
+              <span style={{ color: jerseyAccent, fontSize: 11.5, fontWeight: 700 }}>
                 {magnetOccupantName
                   ? activeDrag.sourceSlot != null
                     ? "Swap"

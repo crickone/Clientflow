@@ -58,7 +58,7 @@ export function ProjectList({ projects }: { projects: VideoProject[] }) {
             >
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 500,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",
@@ -69,7 +69,7 @@ export function ProjectList({ projects }: { projects: VideoProject[] }) {
               </span>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   letterSpacing: "0.04em",
                 }}
@@ -80,7 +80,7 @@ export function ProjectList({ projects }: { projects: VideoProject[] }) {
             <div
               style={{
                 fontFamily: "var(--font-heading), sans-serif",
-                fontSize: 20,
+                fontSize: 21,
                 color: "var(--text-primary)",
                 marginBottom: 6,
                 lineHeight: 1.2,
@@ -91,7 +91,7 @@ export function ProjectList({ projects }: { projects: VideoProject[] }) {
             </div>
             <div
               style={{
-                fontSize: 12,
+                fontSize: 13,
                 color: "var(--text-tertiary)",
               }}
             >

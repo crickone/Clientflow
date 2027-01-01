@@ -49,12 +49,12 @@ export function AgentContextEditor({ agentKey, initial }: { agentKey: string; in
         disabled={pending}
       />
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
-        <span style={{ fontSize: 11.5, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
+        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
           {text.length} / {MAX_LEN}
         </span>
         <span
           style={{
-            fontSize: 12,
+            fontSize: 13,
             color: pending ? "var(--text-tertiary)" : dirty ? "var(--accent)" : "var(--text-tertiary)",
           }}
         >

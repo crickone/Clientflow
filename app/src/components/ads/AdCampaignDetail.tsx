@@ -180,7 +180,7 @@ export function AdCampaignDetail({
         <Badge tone={st.tone} dot>
           {st.label}
         </Badge>
-        <span style={{ fontSize: 13, color: "var(--text-tertiary)", textTransform: "capitalize" }}>
+        <span style={{ fontSize: 14, color: "var(--text-tertiary)", textTransform: "capitalize" }}>
           {objective}
           <span style={{ textTransform: "none" }}> · {PLATFORM_LABEL[platforms]}</span>
           {launchedAt ? ` · launched ${new Date(launchedAt).toLocaleDateString("en-IE")}` : ""}
@@ -205,7 +205,7 @@ export function AdCampaignDetail({
       </Card>
 
       {status === "active" && insights?.reviewState === "rejected" && (
-        <div style={{ padding: 14, border: "1px solid var(--danger)", borderRadius: "var(--radius)", fontSize: 13.5, color: "var(--text-secondary)" }}>
+        <div style={{ padding: 14, border: "1px solid var(--danger)", borderRadius: "var(--radius)", fontSize: 14.5, color: "var(--text-secondary)" }}>
           Meta rejected these ads. Open Ads Manager to see why, change the ad and launch again.
         </div>
       )}
@@ -227,9 +227,9 @@ export function AdCampaignDetail({
             <Stat label="Clicks" value={insights.clicks.toLocaleString("en-IE")} />
           </div>
         ) : (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No results yet. Meta usually reports within a few hours of launch.</div>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>No results yet. Meta usually reports within a few hours of launch.</div>
         )}
-        {insightsAt && <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Updated {new Date(insightsAt).toLocaleString("en-IE")}</div>}
+        {insightsAt && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Updated {new Date(insightsAt).toLocaleString("en-IE")}</div>}
       </Card>
 
       <Card style={{ padding: 20, display: "grid", gap: 10 }}>
@@ -237,13 +237,13 @@ export function AdCampaignDetail({
         {campaignBudget ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingBottom: 8, borderBottom: "1px solid var(--hairline)" }}>
             <div style={{ flex: "1 1 200px" }}>
-              <div style={{ fontSize: 14, color: "var(--text-primary)" }}>One budget for the whole campaign</div>
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Meta shares it across the ad sets below.</div>
+              <div style={{ fontSize: 15, color: "var(--text-primary)" }}>One budget for the whole campaign</div>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>Meta shares it across the ad sets below.</div>
             </div>
             {status !== "archived" && (
               <>
                 <Input aria-label="Daily budget for the campaign" type="number" min={1} value={shared} onChange={(e) => setShared(e.target.value)} style={{ width: 110 }} />
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{currency} a day</span>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{currency} a day</span>
                 <Button variant="outline" size="sm" onClick={saveSharedBudget} disabled={busy || Number(shared) === campaignBudget}>
                   Save
                 </Button>
@@ -256,11 +256,11 @@ export function AdCampaignDetail({
           return (
             <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "8px 0", borderTop: i ? "1px solid var(--hairline)" : "none" }}>
               <div style={{ flex: "1 1 200px" }}>
-                <div style={{ fontSize: 14, color: "var(--text-primary)" }}>
-                  {s.name} <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>· {s.ads} ad{s.ads === 1 ? "" : "s"}</span>
+                <div style={{ fontSize: 15, color: "var(--text-primary)" }}>
+                  {s.name} <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>· {s.ads} ad{s.ads === 1 ? "" : "s"}</span>
                 </div>
                 {row && (
-                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                  <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                     {money(row.spend, currency)} spent · {row.results} {insights?.resultLabel.toLowerCase()}
                   </div>
                 )}
@@ -268,7 +268,7 @@ export function AdCampaignDetail({
               {status !== "archived" && !campaignBudget && (
                 <>
                   <Input aria-label={`Daily budget for ${s.name}`} type="number" min={1} value={budgets[i]} onChange={(e) => setBudgets((b) => b.map((x, j) => (j === i ? e.target.value : x)))} style={{ width: 110 }} />
-                  <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{currency} a day</span>
+                  <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{currency} a day</span>
                   <Button variant="outline" size="sm" onClick={() => saveBudget(i)} disabled={busy || Number(budgets[i]) === s.dailyBudget}>
                     Save
                   </Button>
@@ -311,7 +311,7 @@ export function AdCampaignDetail({
               ))}
             </select>
           </div>
-          <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Its lead-form leads and ad spend show on that campaign&apos;s page. Leads that came in before stay where they are.</span>
+          <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>Its lead-form leads and ad spend show on that campaign&apos;s page. Leads that came in before stay where they are.</span>
         </Card>
       )}
 
@@ -319,7 +319,7 @@ export function AdCampaignDetail({
         <Card style={{ padding: 20, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 260px", display: "grid", gap: 4 }}>
             <CardLabel>Add an ad</CardLabel>
-            <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>
               New ads come from Content Studio. Open one and choose Use in a campaign, then pick this campaign. It runs inside the ad set you choose, from that budget, once Meta approves it.
             </span>
           </div>
@@ -333,7 +333,7 @@ export function AdCampaignDetail({
 
       {managerUrl && (
         <div>
-          <a href={managerUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <a href={managerUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 14, color: "var(--accent)", display: "inline-flex", alignItems: "center", gap: 6 }}>
             Open in Meta Ads Manager <ExternalLink size={13} />
           </a>
         </div>
@@ -345,7 +345,7 @@ export function AdCampaignDetail({
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{label}</div>
+      <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{label}</div>
       <CardValue>{value}</CardValue>
     </div>
   );

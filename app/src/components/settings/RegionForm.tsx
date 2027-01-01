@@ -98,10 +98,10 @@ export function RegionForm({ current }: { current: RegionConfig }) {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>{c.title}</span>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{c.title}</span>
                 {active && <Check size={14} style={{ color: "var(--accent)", flexShrink: 0 }} />}
               </div>
-              <span style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>{c.detail}</span>
+              <span style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.4 }}>{c.detail}</span>
             </button>
           );
         })}
@@ -131,7 +131,7 @@ export function RegionForm({ current }: { current: RegionConfig }) {
             onChange={(e) => setVatPct(e.target.value)}
             disabled={pending}
           />
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>
             Use 0 for VAT-exempt clinical care, 20 for UK VAT, or 23 for Irish standard VAT.
           </div>
         </div>

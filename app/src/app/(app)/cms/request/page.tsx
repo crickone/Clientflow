@@ -20,7 +20,7 @@ export default async function RequestSitePage(props: {
       />
       {sp.sent === "1" && (
         <Card style={{ padding: "14px 18px", marginBottom: 18, borderColor: "var(--accent)", background: "var(--accent-soft)" }}>
-          <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+          <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
             Request received — we&apos;ll review your brief and follow up shortly.
           </div>
         </Card>

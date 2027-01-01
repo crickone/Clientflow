@@ -52,7 +52,7 @@ export const DialogContent = React.forwardRef<
         <DialogPrimitive.Title
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 18,
+            fontSize: 19,
             fontWeight: 600,
             letterSpacing: "-0.015em",
             textTransform: "none",
@@ -67,7 +67,7 @@ export const DialogContent = React.forwardRef<
         <DialogPrimitive.Description
           style={{
             color: "var(--text-secondary)",
-            fontSize: 14,
+            fontSize: 15,
             marginBottom: 20,
           }}
         >

@@ -151,7 +151,7 @@ export function ReviewReader({
           </>
         ) : (
           <div className="inbox-composer-actions">
-            <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Replied. Edit it any time.</span>
+            <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>Replied. Edit it any time.</span>
           </div>
         )}
       </div>

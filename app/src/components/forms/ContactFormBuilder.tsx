@@ -110,7 +110,7 @@ export function ContactFormBuilder({
           </div>
         </div>
 
-        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           A public share link is generated on save — copy it from the Contact Forms list.
         </div>
 
@@ -127,8 +127,8 @@ function ToggleRow({ label, hint, on, onClick }: { label: string; hint: string; 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
       <div>
-        <div style={{ fontSize: 13, color: "var(--text-primary)" }}>{label}</div>
-        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{hint}</div>
+        <div style={{ fontSize: 14, color: "var(--text-primary)" }}>{label}</div>
+        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{hint}</div>
       </div>
       <Switch on={on} onClick={onClick} />
     </div>
@@ -152,5 +152,5 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

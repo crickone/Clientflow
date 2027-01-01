@@ -34,7 +34,7 @@ export function QuickAddExercise({ initialName, onCreated, onCancel }: { initial
 
   return (
     <div style={{ display: "grid", gap: 10, padding: 12, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-1)" }}>
-      <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>New library exercise</div>
+      <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>New library exercise</div>
       <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Exercise name" autoFocus />
       <Input value={groups} onChange={(e) => setGroups(e.target.value)} placeholder="Muscle groups, comma separated (e.g. Chest, Triceps)" />
       <Input value={video} onChange={(e) => setVideo(e.target.value)} placeholder="YouTube link (optional)" />

@@ -67,7 +67,7 @@ export function VoucherActivityView({
                         alignItems: "center",
                         padding: "2px 8px",
                         borderRadius: 999,
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         fontWeight: 500,
                         background: isBought
                           ? "var(--accent-soft, rgba(59,130,246,0.14))"
@@ -114,7 +114,7 @@ export function VoucherActivityView({
         </table>
       </div>
       {totalCount > rows.length && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, color: "var(--text-tertiary)", paddingTop: 2 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13.5, color: "var(--text-tertiary)", paddingTop: 2 }}>
           <span>
             Showing latest {rows.length} of {totalCount} voucher events
           </span>

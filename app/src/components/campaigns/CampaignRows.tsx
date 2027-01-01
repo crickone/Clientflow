@@ -201,7 +201,7 @@ export function CampaignRows({ rows }: { rows: CampaignMetrics[] }) {
               <td>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Badge tone={badge.tone}>{badge.label}</Badge>
-                  <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                  <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                     {m.leads} lead{m.leads === 1 ? "" : "s"} · {m.converts} convert
                     {m.converts === 1 ? "" : "s"} · {formatCentsEur(m.adSpendCents)} ·{" "}
                     {m.roas === null ? "—" : `${m.roas.toFixed(1)}×`} ROAS
@@ -278,7 +278,7 @@ function CampaignPanel({ m }: { m: CampaignMetrics }) {
       <div style={{ marginTop: 24 }}>
         <CardLabel style={{ marginBottom: 10 }}>Email</CardLabel>
         <EmailRow email={m.email} queue={m.emailQueue} />
-        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "10px 0 0" }}>Follow-up emails: {m.followUpEmailsSent.toLocaleString()} sent</p>
+        <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "10px 0 0" }}>Follow-up emails: {m.followUpEmailsSent.toLocaleString()} sent</p>
       </div>
 
       <MetaLine m={m} />
@@ -291,8 +291,8 @@ function HeroTile({ label, value, sub }: { label: string; value: string; sub?: s
   return (
     <div style={{ ...tileCard, padding: "18px 20px" }}>
       <CardLabel>{label}</CardLabel>
-      <CardValue style={{ fontSize: 34, marginTop: 2 }}>{value}</CardValue>
-      {sub && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>{sub}</div>}
+      <CardValue style={{ fontSize: 35, marginTop: 2 }}>{value}</CardValue>
+      {sub && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6 }}>{sub}</div>}
     </div>
   );
 }
@@ -302,8 +302,8 @@ function BentoTile({ span, label, value, subNote }: { span: number; label: strin
   return (
     <div style={{ ...tileCard, gridColumn: `span ${span}` }}>
       <CardLabel>{label}</CardLabel>
-      <CardValue style={{ fontSize: 19 }}>{value}</CardValue>
-      {subNote && <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 4 }}>{subNote}</div>}
+      <CardValue style={{ fontSize: 20 }}>{value}</CardValue>
+      {subNote && <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>{subNote}</div>}
     </div>
   );
 }
@@ -324,7 +324,7 @@ function EmailRow({
       parts.push(`${queue.draft} draft${queue.draft === 1 ? "" : "s"}`);
     }
     return (
-      <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontStyle: "italic", margin: 0 }}>
+      <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", fontStyle: "italic", margin: 0 }}>
         {parts.length > 0
           ? `${parts.join(", ")} — opens and clicks appear here once sent.`
           : "No campaign email sent yet — send it from Broadcasts & email to see opens/clicks here."}
@@ -352,7 +352,7 @@ function MetaLine({ m }: { m: CampaignMetrics }) {
         alignItems: "center",
         gap: 10,
         flexWrap: "wrap",
-        fontSize: 12,
+        fontSize: 13,
         color: "var(--text-tertiary)",
         marginTop: 24,
         paddingTop: 16,

@@ -162,7 +162,7 @@ const SELECT_BASE_STYLE: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   borderRadius: "var(--radius-field)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   outline: "none",
 };
 
@@ -173,7 +173,7 @@ const COMPACT_SELECT_STYLE: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   borderRadius: "var(--radius-sm)",
   color: "var(--text-primary)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   outline: "none",
 };
 
@@ -325,7 +325,7 @@ function calloutStyle(tone: "warning" | "info" | "danger" | "success"): React.CS
     background: map.bg,
     border: `1px solid color-mix(in srgb, ${map.color} 30%, transparent)`,
     color: "var(--text-primary)",
-    fontSize: 13.5,
+    fontSize: 14.5,
     lineHeight: 1.5,
   };
 }
@@ -341,7 +341,7 @@ function pillButtonStyle(active: boolean): React.CSSProperties {
     border: `1px solid ${active ? "var(--accent)" : "var(--hairline-strong)"}`,
     background: active ? "var(--accent-soft)" : "var(--surface-1)",
     color: active ? "var(--accent-ink)" : "var(--text-secondary)",
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: 500,
     cursor: "pointer",
     transition: "all 120ms ease",
@@ -1437,32 +1437,32 @@ export function OutreachWorkspaceClient({
       <div className="ch-kpis" style={{ marginBottom: 22 }}>
         <Card className="ch-kpi">
           <CardLabel style={{ marginBottom: 4 }}>Prospects</CardLabel>
-          <CardValue style={{ fontSize: 28 }}>{prospects.length}</CardValue>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
+          <CardValue style={{ fontSize: 29 }}>{prospects.length}</CardValue>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4 }}>
             {emailReadyProspects.length} email ready · {callListProspects.length} call list
           </div>
         </Card>
         <Card className="ch-kpi">
           <CardLabel style={{ marginBottom: 4 }}>Drafts &amp; queue</CardLabel>
-          <CardValue style={{ fontSize: 28 }}>{needsApprovalProspects.length}</CardValue>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
+          <CardValue style={{ fontSize: 29 }}>{needsApprovalProspects.length}</CardValue>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4 }}>
             {approvedProspects.length} approved · {sendingOrSentCount} contacted
           </div>
         </Card>
         <Card className="ch-kpi">
           <CardLabel style={{ marginBottom: 4 }}>Sent today</CardLabel>
-          <CardValue style={{ fontSize: 28 }}>
+          <CardValue style={{ fontSize: 29 }}>
             {pacing.sentToday}
             <span className="ch-kpi-of"> / {campaign.dailySendCap}</span>
           </CardValue>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4 }}>
             Account: {pacing.tenantSentToday}/{pacing.hardDailyCap} today
           </div>
         </Card>
         <Card className="ch-kpi">
           <CardLabel style={{ marginBottom: 4 }}>Replies &amp; CRM</CardLabel>
-          <CardValue style={{ fontSize: 28 }}>{repliedCount}</CardValue>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
+          <CardValue style={{ fontSize: 29 }}>{repliedCount}</CardValue>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4 }}>
             {promotedCount} in Corporate &amp; B2B
           </div>
         </Card>
@@ -1501,7 +1501,7 @@ export function OutreachWorkspaceClient({
                 />
                 <div>
                   <strong style={{ fontWeight: 600 }}>Google Places key missing.</strong>{" "}
-                  Configure <code style={{ fontSize: 12.5 }}>GOOGLE_PLACES_API_KEY</code> to run local business discovery. Existing prospects can still be reviewed and edited below.
+                  Configure <code style={{ fontSize: 13.5 }}>GOOGLE_PLACES_API_KEY</code> to run local business discovery. Existing prospects can still be reviewed and edited below.
                 </div>
               </div>
             )}
@@ -1523,7 +1523,7 @@ export function OutreachWorkspaceClient({
                     value={locationQuery}
                     onChange={(e) => setLocationQuery(e.target.value)}
                     placeholder="e.g. Navan, Co. Meath"
-                    style={{ padding: "9px 12px", minHeight: 40, fontSize: 13.5 }}
+                    style={{ padding: "9px 12px", minHeight: 40, fontSize: 14.5 }}
                   />
                 </div>
                 <div>
@@ -1538,7 +1538,7 @@ export function OutreachWorkspaceClient({
                     <Label htmlFor="ws-radius">Search radius</Label>
                     <span
                       style={{
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontWeight: 600,
                         color: "var(--text-primary)",
                         fontVariantNumeric: "tabular-nums",
@@ -1587,7 +1587,7 @@ export function OutreachWorkspaceClient({
                           border: "1px solid var(--hairline-strong)",
                           background: "var(--surface-2)",
                           color: "var(--text-secondary)",
-                          fontSize: 12,
+                          fontSize: 13,
                           cursor: "pointer",
                         }}
                       >
@@ -1613,7 +1613,7 @@ export function OutreachWorkspaceClient({
                       flex: "1 1 260px",
                       padding: "9px 12px",
                       minHeight: 40,
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                     }}
                   />
                   <Button
@@ -1640,7 +1640,7 @@ export function OutreachWorkspaceClient({
                           borderRadius: 999,
                           background: "var(--accent-soft)",
                           border: "1px solid var(--accent)",
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           color: "var(--accent-ink)",
                           fontWeight: 500,
                         }}
@@ -1672,7 +1672,7 @@ export function OutreachWorkspaceClient({
                 <div>
                   <div
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       color: "var(--text-tertiary)",
                       marginBottom: 6,
                     }}
@@ -1702,7 +1702,7 @@ export function OutreachWorkspaceClient({
                             border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
                             background: selected ? "var(--accent-soft)" : "var(--surface-1)",
                             color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
-                            fontSize: 12,
+                            fontSize: 13,
                             cursor: atCap ? "not-allowed" : "pointer",
                             opacity: atCap ? 0.45 : 1,
                             transition: "all 120ms ease",
@@ -1728,7 +1728,7 @@ export function OutreachWorkspaceClient({
                   borderTop: "1px solid var(--hairline)",
                 }}
               >
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                   Searches Google Places within {radiusKm} km, excludes closed venues and your own studio, and scans public business websites for corporate contact emails.
                 </span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1840,7 +1840,7 @@ export function OutreachWorkspaceClient({
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder="Filter list..."
                   aria-label="Filter prospects"
-                  style={{ width: 190, padding: "7px 12px", minHeight: 36, fontSize: 13 }}
+                  style={{ width: 190, padding: "7px 12px", minHeight: 36, fontSize: 14 }}
                 />
                 {checkedIds.size > 0 && (
                   <Button
@@ -2015,7 +2015,7 @@ export function OutreachWorkspaceClient({
                               {p.siteSummary && (
                                 <div
                                   style={{
-                                    fontSize: 12.5,
+                                    fontSize: 13.5,
                                     color: "var(--text-secondary)",
                                     lineHeight: 1.45,
                                     whiteSpace: "normal",
@@ -2042,7 +2042,7 @@ export function OutreachWorkspaceClient({
                                         background: "transparent",
                                         border: "none",
                                         color: "var(--accent)",
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         cursor: "pointer",
                                         padding: 0,
                                       }}
@@ -2054,7 +2054,7 @@ export function OutreachWorkspaceClient({
                               )}
 
                               {p.enrichStatus === "failed" && p.enrichError && (
-                                <div style={{ fontSize: 12, color: "var(--warning)" }}>
+                                <div style={{ fontSize: 13, color: "var(--warning)" }}>
                                   Website check failed: {p.enrichError}
                                 </div>
                               )}
@@ -2081,7 +2081,7 @@ export function OutreachWorkspaceClient({
                                     minWidth: 165,
                                     padding: "6px 10px",
                                     minHeight: 36,
-                                    fontSize: 12.5,
+                                    fontSize: 13.5,
                                   }}
                                 />
                                 <Button
@@ -2123,11 +2123,11 @@ export function OutreachWorkspaceClient({
                                     ))}
                                   </select>
                                 ) : p.email ? (
-                                  <span className="dt-mono" style={{ fontSize: 13 }}>
+                                  <span className="dt-mono" style={{ fontSize: 14 }}>
                                     {p.email}
                                   </span>
                                 ) : (
-                                  <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                                  <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                                     No public email found
                                   </span>
                                 )}
@@ -2147,7 +2147,7 @@ export function OutreachWorkspaceClient({
                                         background: "transparent",
                                         border: "none",
                                         color: "var(--accent)",
-                                        fontSize: 12,
+                                        fontSize: 13,
                                         cursor: "pointer",
                                         padding: 0,
                                       }}
@@ -2279,7 +2279,7 @@ export function OutreachWorkspaceClient({
               <div>
                 <h2
                   style={{
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                     margin: 0,
@@ -2289,7 +2289,7 @@ export function OutreachWorkspaceClient({
                 </h2>
                 <p
                   style={{
-                    fontSize: 13,
+                    fontSize: 14,
                     color: "var(--text-secondary)",
                     margin: "4px 0 0",
                   }}
@@ -2305,7 +2305,7 @@ export function OutreachWorkspaceClient({
                   value={offerPitch}
                   onChange={(e) => setOfferPitch(e.target.value)}
                   placeholder="Describe your corporate offer, local benefit, and low-friction next step."
-                  style={{ minHeight: 92, padding: "10px 12px", fontSize: 13.5 }}
+                  style={{ minHeight: 92, padding: "10px 12px", fontSize: 14.5 }}
                 />
               </div>
 
@@ -2339,7 +2339,7 @@ export function OutreachWorkspaceClient({
                     max={14}
                     value={followUpGapDaysInput}
                     onChange={(e) => setFollowUpGapDaysInput(e.target.value)}
-                    style={{ padding: "8px 12px", minHeight: 38, fontSize: 13.5 }}
+                    style={{ padding: "8px 12px", minHeight: 38, fontSize: 14.5 }}
                   />
                 </div>
                 <div>
@@ -2351,7 +2351,7 @@ export function OutreachWorkspaceClient({
                     max={30}
                     value={dailySendCapInput}
                     onChange={(e) => setDailySendCapInput(e.target.value)}
-                    style={{ padding: "8px 12px", minHeight: 38, fontSize: 13.5 }}
+                    style={{ padding: "8px 12px", minHeight: 38, fontSize: 14.5 }}
                   />
                 </div>
               </div>
@@ -2367,7 +2367,7 @@ export function OutreachWorkspaceClient({
                   borderTop: "1px solid var(--hairline)",
                 }}
               >
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                   Follow-ups queue automatically only after the previous step sends, and cancel immediately on reply or opt-out.
                 </span>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -2569,7 +2569,7 @@ export function OutreachWorkspaceClient({
                             >
                               <span
                                 style={{
-                                  fontSize: 14.5,
+                                  fontSize: 15.5,
                                   fontWeight: 600,
                                   color: "var(--text-primary)",
                                 }}
@@ -2583,7 +2583,7 @@ export function OutreachWorkspaceClient({
                             </div>
                             <div
                               style={{
-                                fontSize: 12.5,
+                                fontSize: 13.5,
                                 color: "var(--text-tertiary)",
                                 marginTop: 2,
                                 display: "flex",
@@ -2639,7 +2639,7 @@ export function OutreachWorkspaceClient({
                       {expanded && (
                         <div style={{ padding: 18, display: "grid", gap: 16 }}>
                           {msgs.length === 0 ? (
-                            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
+                            <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>
                               No messages generated yet for this prospect. Click Regenerate to draft a sequence.
                             </p>
                           ) : (
@@ -2682,7 +2682,7 @@ export function OutreachWorkspaceClient({
                                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                                       <span
                                         style={{
-                                          fontSize: 13,
+                                          fontSize: 14,
                                           fontWeight: 600,
                                           color: "var(--text-primary)",
                                         }}
@@ -2691,7 +2691,7 @@ export function OutreachWorkspaceClient({
                                       </span>
                                       <Badge tone={mMeta.tone}>{mMeta.label}</Badge>
                                     </div>
-                                    <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                                    <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                                       {msg.sentAt
                                         ? `Sent ${formatDateTime(msg.sentAt)}`
                                         : msg.scheduledFor
@@ -2703,7 +2703,7 @@ export function OutreachWorkspaceClient({
                                   </div>
 
                                   {msg.error && (
-                                    <div style={{ fontSize: 12.5, color: "var(--danger)" }}>
+                                    <div style={{ fontSize: 13.5, color: "var(--danger)" }}>
                                       {msg.error}
                                     </div>
                                   )}
@@ -2726,7 +2726,7 @@ export function OutreachWorkspaceClient({
                                       style={{
                                         padding: "8px 12px",
                                         minHeight: 38,
-                                        fontSize: 13.5,
+                                        fontSize: 14.5,
                                       }}
                                     />
                                   </div>
@@ -2749,7 +2749,7 @@ export function OutreachWorkspaceClient({
                                       style={{
                                         minHeight: msg.step === 1 ? 150 : 105,
                                         padding: "10px 12px",
-                                        fontSize: 13.5,
+                                        fontSize: 14.5,
                                         lineHeight: 1.55,
                                       }}
                                     />
@@ -2765,7 +2765,7 @@ export function OutreachWorkspaceClient({
                                         flexWrap: "wrap",
                                       }}
                                     >
-                                      <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                                      <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                                         {msg.status === "approved" || msg.status === "queued"
                                           ? "Saving edits moves this step back to Draft for re-approval."
                                           : "Unsaved changes"}
@@ -2828,7 +2828,7 @@ export function OutreachWorkspaceClient({
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <h2
                     style={{
-                      fontSize: 15.5,
+                      fontSize: 16.5,
                       fontWeight: 600,
                       color: "var(--text-primary)",
                       margin: 0,
@@ -2904,7 +2904,7 @@ export function OutreachWorkspaceClient({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 12.5,
+                      fontSize: 13.5,
                       color: "var(--text-secondary)",
                     }}
                   >
@@ -2946,7 +2946,7 @@ export function OutreachWorkspaceClient({
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 12.5,
+                      fontSize: 13.5,
                       color: "var(--text-secondary)",
                     }}
                   >
@@ -2990,7 +2990,7 @@ export function OutreachWorkspaceClient({
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 6,
-                      fontSize: 12.5,
+                      fontSize: 13.5,
                       fontWeight: 500,
                       color: "var(--text-primary)",
                     }}
@@ -2998,7 +2998,7 @@ export function OutreachWorkspaceClient({
                     <Clock size={13} style={{ color: "var(--text-tertiary)" }} />
                     10 min minimum spacing
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                     {campaign.followUpCount} follow-up{campaign.followUpCount === 1 ? "" : "s"} ·{" "}
                     {campaign.followUpGapDays} business-day gap · signed opt-out footer
                   </div>
@@ -3018,7 +3018,7 @@ export function OutreachWorkspaceClient({
               >
                 <h2
                   style={{
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                     margin: 0,
@@ -3026,7 +3026,7 @@ export function OutreachWorkspaceClient({
                 >
                   Email sequence progress ({sendingProgressProspects.length})
                 </h2>
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                   Replies cancel follow-ups and create a lead on the Corporate &amp; B2B board.
                 </span>
               </div>
@@ -3083,7 +3083,7 @@ export function OutreachWorkspaceClient({
                             <td>
                               <div className="dt-cell">
                                 <span className="dt-title">{p.businessName}</span>
-                                <span className="dt-mono" style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                                <span className="dt-mono" style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                                   {p.email || "—"}
                                 </span>
                               </div>
@@ -3097,13 +3097,13 @@ export function OutreachWorkspaceClient({
                                   {sentSteps} / {totalSteps} sent
                                 </span>
                                 {nextQueued?.scheduledFor && (
-                                  <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                                  <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                                     Step {nextQueued.step} queued (from{" "}
                                     {formatDateTime(nextQueued.scheduledFor)})
                                   </span>
                                 )}
                                 {failedMsg?.error && (
-                                  <span style={{ fontSize: 12, color: "var(--danger)" }}>
+                                  <span style={{ fontSize: 13, color: "var(--danger)" }}>
                                     Step {failedMsg.step} failed: {failedMsg.error}
                                   </span>
                                 )}
@@ -3187,7 +3187,7 @@ export function OutreachWorkspaceClient({
               >
                 <h2
                   style={{
-                    fontSize: 16,
+                    fontSize: 17,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                     margin: 0,
@@ -3195,7 +3195,7 @@ export function OutreachWorkspaceClient({
                 >
                   Call List ({callListProspects.length})
                 </h2>
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                   Businesses without a public email or switched to phone outreach.
                 </span>
               </div>
@@ -3264,7 +3264,7 @@ export function OutreachWorkspaceClient({
                                     gap: 10,
                                     flexWrap: "wrap",
                                     marginTop: 2,
-                                    fontSize: 12,
+                                    fontSize: 13,
                                   }}
                                 >
                                   {contactHref && (
@@ -3328,7 +3328,7 @@ export function OutreachWorkspaceClient({
                                     borderRadius: "var(--radius-sm)",
                                     background: "var(--surface-2)",
                                     border: "1px solid var(--hairline-strong)",
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     fontWeight: 500,
                                     color: "var(--text-primary)",
                                   }}
@@ -3388,7 +3388,7 @@ export function OutreachWorkspaceClient({
                                 style={{
                                   padding: "7px 10px",
                                   minHeight: 36,
-                                  fontSize: 13,
+                                  fontSize: 14,
                                 }}
                               />
                             </td>

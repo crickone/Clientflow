@@ -49,7 +49,7 @@ export function GmailConnectCard({
     <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <Mail size={16} strokeWidth={1.75} />
-        <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+        <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
           Connect Google (Gmail + Drive)
         </strong>
         {active && (
@@ -59,7 +59,7 @@ export function GmailConnectCard({
               display: "inline-flex",
               alignItems: "center",
               gap: 5,
-              fontSize: 12,
+              fontSize: 13,
               color: "#16a34a",
             }}
           >
@@ -79,12 +79,12 @@ export function GmailConnectCard({
 
       {connectedEmail ? (
         <>
-          <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+          <div style={{ fontSize: 15, color: "var(--text-secondary)" }}>
             Connected as <strong style={{ color: "var(--text-primary)" }}>{connectedEmail}</strong>.
             Invites and client emails send from this address, and replies sync into
             your Communication inbox.
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14 }}>
             <HardDrive size={14} style={{ color: driveConnected ? "#16a34a" : "var(--text-tertiary)" }} />
             {driveConnected ? (
               <span style={{ color: "var(--text-secondary)" }}>
@@ -109,7 +109,7 @@ export function GmailConnectCard({
         </>
       ) : (
         <>
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
             Send from your business Gmail — no domain or DNS setup. Emails go out
             from your real inbox and replies come back to it and into AdonisAgent.
           </div>
@@ -143,7 +143,7 @@ function Banner({ tone, children }: { tone: "ok" | "warn"; children: React.React
         border: `1px solid ${c.border}`,
         borderRadius: "var(--radius)",
         padding: "10px 12px",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.5,
         color: "var(--text-secondary)",
       }}

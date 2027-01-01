@@ -213,10 +213,10 @@ export function CallsHubClient({
         <div className="ch-empty">
           <div className="ch-empty-inner">
             <IsometricCallsGraphic />
-            <h2 className="oh-empty-title" style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>
+            <h2 className="oh-empty-title" style={{ margin: 0, fontSize: 16.5, fontWeight: 600 }}>
               {filter === "transcripts" ? "No transcripts yet" : "Start a team or client call"}
             </h2>
-            <p className="oh-empty-sub" style={{ margin: "7px 0 0", fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+            <p className="oh-empty-sub" style={{ margin: "7px 0 0", fontSize: 14.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
               {filter === "transcripts"
                 ? "Recorded calls are automatically transcribed and summarised here."
                 : "Instant video calls with screen share, guest links, and AI call notes."}
@@ -284,7 +284,7 @@ export function CallsHubClient({
               {activeCall.summary && (
                 <div>
                   <p className="ch-detail-section-label">Summary</p>
-                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: "var(--text-primary)" }}>
+                  <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: "var(--text-primary)" }}>
                     {activeCall.summary}
                   </p>
                 </div>
@@ -293,7 +293,7 @@ export function CallsHubClient({
               {activeCall.actionItems.length > 0 && (
                 <div>
                   <p className="ch-detail-section-label">Action items</p>
-                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 13.5, color: "var(--text-secondary)" }}>
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6, fontSize: 14.5, color: "var(--text-secondary)" }}>
                     {activeCall.actionItems.map((item, i) => {
                       const key = `${activeCall.code}:${i}`;
                       const done = Boolean(addedTasks[key]);
@@ -323,7 +323,7 @@ export function CallsHubClient({
                   <div className="ch-transcript-box">{activeCall.transcript}</div>
                 </div>
               ) : (
-                <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>
+                <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)" }}>
                   No transcript was saved for this call.
                 </p>
               )}

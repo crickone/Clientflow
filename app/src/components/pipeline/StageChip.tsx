@@ -10,7 +10,7 @@ export function StageChip({ stage }: { stage: { name: string; colour: string } |
         gap: 6,
         padding: "3px 9px",
         borderRadius: "var(--radius)",
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 600,
         whiteSpace: "nowrap",
         color: colour,

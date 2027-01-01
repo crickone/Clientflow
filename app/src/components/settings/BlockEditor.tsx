@@ -123,7 +123,7 @@ function Empty({ type }: { type: "recurring" | "one_off" }) {
         padding: "32px 0",
         textAlign: "center",
         color: "var(--text-tertiary)",
-        fontSize: 13,
+        fontSize: 14,
       }}
     >
       {type === "recurring"
@@ -209,7 +209,7 @@ function BlockRow({
                   ? `${block.date} → ${block.endDate}`
                   : block.date}
             </Badge>
-            <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+            <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>
               {block.startTime}–{block.endTime}
             </span>
             {scopedIds.length > 0 && (
@@ -219,7 +219,7 @@ function BlockRow({
           <div
             style={{
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
               marginTop: 4,
             }}
           >
@@ -445,7 +445,7 @@ function BlockForm({
                       : "1px solid var(--hairline)",
                     background: active ? "var(--accent, #58a6ff)" : "var(--bg)",
                     color: active ? "#fff" : "var(--text-primary)",
-                    fontSize: 13,
+                    fontSize: 14,
                     fontFamily: "inherit",
                     cursor: "pointer",
                     transition: "background 0.15s, border-color 0.15s",

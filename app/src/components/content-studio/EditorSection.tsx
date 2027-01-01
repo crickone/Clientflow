@@ -50,7 +50,7 @@ export function EditorSection({
         <span
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 13.5,
+            fontSize: 14.5,
             fontWeight: 600,
             letterSpacing: "0.01em",
           }}
@@ -58,7 +58,7 @@ export function EditorSection({
           {title}
         </span>
         {hint && (
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{hint}</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{hint}</span>
         )}
         <ChevronDown
           size={16}

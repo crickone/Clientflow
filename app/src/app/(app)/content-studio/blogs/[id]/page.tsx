@@ -75,7 +75,7 @@ export default async function BlogDetailPage(props: { params: Promise<{ id: stri
                     border: "1px solid var(--hairline)",
                     background: "var(--bg)",
                     color: "var(--text-primary)",
-                    fontSize: 13,
+                    fontSize: 14,
                   }}
                 >
                   {availableSites.map((s) => (

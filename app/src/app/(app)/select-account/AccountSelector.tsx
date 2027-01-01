@@ -96,7 +96,7 @@ export function AccountSelector({
                 alignItems: "center",
                 justifyContent: "center",
                 color: "var(--text-primary)",
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: 500,
                 flexShrink: 0,
               }}
@@ -133,7 +133,7 @@ export function AccountSelector({
                   display: "block",
                   color: "var(--text-primary)",
                   fontWeight: 500,
-                  fontSize: 15,
+                  fontSize: 16,
                 }}
               >
                 {m.name}
@@ -142,7 +142,7 @@ export function AccountSelector({
                 style={{
                   display: "block",
                   color: "var(--text-tertiary)",
-                  fontSize: 12,
+                  fontSize: 13,
                   textTransform: "uppercase",
                   letterSpacing: "0.04em",
                   marginTop: 2,
@@ -157,7 +157,7 @@ export function AccountSelector({
               style={{ color: "var(--text-secondary)", flexShrink: 0 }}
             />
             {busy && (
-              <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
+              <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
                 Opening…
               </span>
             )}
@@ -174,7 +174,7 @@ export function AccountSelector({
           background: "none",
           border: "none",
           color: "var(--text-tertiary)",
-          fontSize: 13,
+          fontSize: 14,
           cursor: "pointer",
           fontFamily: "inherit",
         }}

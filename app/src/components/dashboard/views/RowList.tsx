@@ -31,12 +31,12 @@ export function RowList({
         const body = (
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ color: "var(--text-secondary)", fontSize: 13, overflow: "hidden", textOverflow: "ellipsis" }}>
+              <div style={{ color: "var(--text-secondary)", fontSize: 14, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {r.primary}
               </div>
-              {r.secondary && <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>{r.secondary}</div>}
+              {r.secondary && <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>{r.secondary}</div>}
             </div>
-            {r.meta && <div style={{ color: "var(--text-tertiary)", fontSize: 11, whiteSpace: "nowrap" }}>{r.meta}</div>}
+            {r.meta && <div style={{ color: "var(--text-tertiary)", fontSize: 12, whiteSpace: "nowrap" }}>{r.meta}</div>}
           </div>
         );
         return r.href ? (

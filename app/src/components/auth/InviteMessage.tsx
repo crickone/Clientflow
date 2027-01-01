@@ -45,7 +45,7 @@ export function InviteMessage({
         <h1
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 22,
+            fontSize: 23,
             fontWeight: 400,
             color: "var(--text-primary)",
             textTransform: "uppercase",
@@ -54,7 +54,7 @@ export function InviteMessage({
         >
           {title}
         </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.55 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.55 }}>
           {body}
         </p>
         {showSignIn && (

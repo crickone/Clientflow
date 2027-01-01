@@ -221,7 +221,7 @@ export function AppShell({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Logo src={logoSrc} alt={businessName} height={22} oneColour />
               {businessName && (
-                <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-secondary)" }}>
+                <span style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-secondary)" }}>
                   {businessName}
                 </span>
               )}
@@ -230,7 +230,7 @@ export function AppShell({
               {accounts.length > 1 && (
                 <Link
                   href="/select-account"
-                  style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+                  style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
                 >
                   Switch account
                 </Link>
@@ -246,7 +246,7 @@ export function AppShell({
                   border: "1px solid var(--hairline)",
                   borderRadius: "var(--radius)",
                   padding: "6px 12px",
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                   cursor: "pointer",
                 }}

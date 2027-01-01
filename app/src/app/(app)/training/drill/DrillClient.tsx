@@ -77,7 +77,7 @@ export function DrillClient({ cards }: Props) {
             background: "var(--bg)",
             border: "1px solid var(--hairline)",
             borderRadius: "var(--radius)",
-            fontSize: 13,
+            fontSize: 14,
             color: "var(--text-secondary)",
             cursor: "pointer",
           }}
@@ -87,13 +87,13 @@ export function DrillClient({ cards }: Props) {
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as typeof category)}
-            style={{ border: "none", background: "transparent", color: "var(--text-primary)", fontSize: 13, padding: "0 8px", outline: "none", cursor: "pointer" }}
+            style={{ border: "none", background: "transparent", color: "var(--text-primary)", fontSize: 14, padding: "0 8px", outline: "none", cursor: "pointer" }}
           >
             {CATEGORIES.map((c) => <option key={c.v} value={c.v}>{c.l}</option>)}
           </select>
         </label>
 
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer", padding: "8px 14px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--bg)" }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)", cursor: "pointer", padding: "8px 14px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--bg)" }}>
           <input type="checkbox" checked={hideMastered} onChange={(e) => setHideMastered(e.target.checked)} style={{ cursor: "pointer" }} />
           Hide mastered
         </label>
@@ -104,7 +104,7 @@ export function DrillClient({ cards }: Props) {
 
         <div style={{ flex: 1 }} />
 
-        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {hydrated ? `${masteredCount}/${deck.length} mastered` : `${deck.length} cards`}
         </div>
       </div>
@@ -137,24 +137,24 @@ export function DrillClient({ cards }: Props) {
               alignItems: "center",
               justifyContent: "space-between",
             }}>
-              <div style={{ fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500 }}>
+              <div style={{ fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500 }}>
                 {flipped ? "Answer" : "Prompt"} · {current.category}
               </div>
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                 Card {idx + 1} / {order.length}
               </div>
             </div>
             <div style={{ padding: "44px 36px 32px", minHeight: 260, display: "flex", alignItems: "center" }}>
               {flipped ? (
-                <p style={{ fontSize: 18, lineHeight: 1.6, color: "var(--text-primary)", fontStyle: "italic" }}>
+                <p style={{ fontSize: 19, lineHeight: 1.6, color: "var(--text-primary)", fontStyle: "italic" }}>
                   "{current.answer}"
                 </p>
               ) : (
                 <div>
-                  <p style={{ fontSize: 22, lineHeight: 1.45, color: "var(--text-primary)", marginBottom: 14, fontFamily: "var(--font-heading), sans-serif", textTransform: "uppercase" }}>
+                  <p style={{ fontSize: 23, lineHeight: 1.45, color: "var(--text-primary)", marginBottom: 14, fontFamily: "var(--font-heading), sans-serif", textTransform: "uppercase" }}>
                     {current.prompt}
                   </p>
-                  <p style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+                  <p style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
                     Click anywhere on the card to reveal the answer.
                   </p>
                 </div>
@@ -164,7 +164,7 @@ export function DrillClient({ cards }: Props) {
         </Card>
       ) : (
         <Card style={{ padding: 60, textAlign: "center" }}>
-          <p style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
+          <p style={{ fontSize: 15, color: "var(--text-tertiary)" }}>
             {hideMastered ? "All cards in this category are mastered. Switch off 'Hide mastered' to drill again." : "No cards match this filter."}
           </p>
         </Card>

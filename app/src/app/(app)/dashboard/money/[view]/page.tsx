@@ -191,7 +191,7 @@ function PackageFilterPills({
             aria-current={isCurrent ? "true" : undefined}
           >
             {p.label}
-            <span className="tabular" style={{ opacity: isCurrent ? 0.85 : 0.6, fontSize: 12 }}>
+            <span className="tabular" style={{ opacity: isCurrent ? 0.85 : 0.6, fontSize: 13 }}>
               {counts[p.key]}
             </span>
           </Link>
@@ -586,7 +586,7 @@ export default async function MoneyBreakdownPage(props: {
                               display: "inline-flex",
                               alignItems: "center",
                               gap: 6,
-                              fontSize: 12.5,
+                              fontSize: 13.5,
                               fontWeight: 500,
                               color: statusTone,
                             }}
@@ -605,7 +605,7 @@ export default async function MoneyBreakdownPage(props: {
                         </td>
                         <td className="dt-num dt-nowrap" data-sort-value={`${p.sessionsUsed} of ${p.totalSessions} ${pct}%`}>
                           <span className="dt-title">{p.sessionsUsed} of {p.totalSessions}</span>
-                          <span className="dt-muted" style={{ marginLeft: 8, fontSize: 12 }}>{pct}%</span>
+                          <span className="dt-muted" style={{ marginLeft: 8, fontSize: 13 }}>{pct}%</span>
                         </td>
                         <td className="dt-nowrap dt-muted" data-sort-value={p.purchaseDate}>{isoDay(p.purchaseDate)}</td>
                         <td className={`dt-nowrap${expired ? " dt-muted" : ""}`} data-sort-value={p.expiryDate}>
@@ -639,7 +639,7 @@ export default async function MoneyBreakdownPage(props: {
             {(view === "payments" || view === "cash") && (
               <Link
                 href="/payments"
-                style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+                style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
               >
                 Payments & receipts ledger
               </Link>

@@ -110,7 +110,7 @@ export function PlanBuilder({ initial }: { initial: PlanInput }) {
         <Button variant="ghost" size="icon" onClick={() => router.push("/nutrition")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 25, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Add"} {heading}
         </h1>
       </div>
@@ -146,7 +146,7 @@ export function PlanBuilder({ initial }: { initial: PlanInput }) {
                 }}
                 onClick={() => setDayIdx(i)}
               >
-                <span style={{ fontSize: 13, color: active ? "var(--accent-ink)" : "var(--text-secondary)" }}>{d.name || `Day ${i + 1}`}</span>
+                <span style={{ fontSize: 14, color: active ? "var(--accent-ink)" : "var(--text-secondary)" }}>{d.name || `Day ${i + 1}`}</span>
                 {plan.days.length > 1 && (
                   <button
                     onClick={(e) => {
@@ -188,7 +188,7 @@ export function PlanBuilder({ initial }: { initial: PlanInput }) {
       {/* body */}
       {variant === "daily" ? (
         <div style={card}>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Enter the daily macro totals for {day.name}.</div>
+          <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>Enter the daily macro totals for {day.name}.</div>
           <MacroInputs
             protein={day.protein}
             carbs={day.carbs}
@@ -212,7 +212,7 @@ export function PlanBuilder({ initial }: { initial: PlanInput }) {
                   placeholder="Meal name"
                   style={{ maxWidth: 280, fontWeight: 600 }}
                 />
-                <div style={{ marginLeft: "auto", fontSize: 12, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                <div style={{ marginLeft: "auto", fontSize: 13, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                   {macroLine(mealTotals(meal, plan.type, plan.macroMode))}
                 </div>
                 <button
@@ -239,7 +239,7 @@ export function PlanBuilder({ initial }: { initial: PlanInput }) {
                         <div />
                       </div>
                       {meal.foods.length === 0 && (
-                        <div style={{ padding: "10px 4px", fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                        <div style={{ padding: "10px 4px", fontSize: 13.5, color: "var(--text-tertiary)" }}>
                           No foods yet — add one below.
                         </div>
                       )}
@@ -369,7 +369,7 @@ function Field({
       <Label>{label}</Label>
       <div style={{ position: "relative" }}>
         <Input type="number" min={0} step="any" value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} />
-        <span style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 12, color: "var(--text-tertiary)" }}>
+        <span style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: "var(--text-tertiary)" }}>
           {suffix}
         </span>
       </div>
@@ -394,7 +394,7 @@ function NumCell({ value, onChange }: { value: number; onChange: (v: number) => 
         border: "1px solid var(--hairline)",
         background: "var(--surface-2)",
         color: "var(--text-primary)",
-        fontSize: 12.5,
+        fontSize: 13.5,
         fontFamily: "var(--font-mono), monospace",
       }}
     />
@@ -413,11 +413,11 @@ function TotalCard({ label, value, unit }: { label: string; value: number; unit:
         textAlign: "center",
       }}
     >
-      <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 22, color: "var(--text-primary)" }}>
+      <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 23, color: "var(--text-primary)" }}>
         {Math.round(value)}
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginLeft: 3 }}>{unit}</span>
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)", marginLeft: 3 }}>{unit}</span>
       </div>
-      <div style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", marginTop: 2 }}>
+      <div style={{ fontSize: 11.5, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", marginTop: 2 }}>
         {label}
       </div>
     </div>
@@ -445,7 +445,7 @@ const foodRow: React.CSSProperties = {
   padding: "5px 0",
 };
 const foodHead: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.05em",
   color: "var(--text-tertiary)",

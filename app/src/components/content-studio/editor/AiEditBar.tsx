@@ -254,7 +254,7 @@ export function AiEditBar({
               outline: "none",
               background: "transparent",
               color: "var(--text-primary)",
-              fontSize: 13,
+              fontSize: 14,
               fontFamily: "inherit",
               padding: "7px 0",
             }}
@@ -300,7 +300,7 @@ export function AiEditBar({
       >
         <span
           style={{
-            fontSize: 10,
+            fontSize: 11,
             textTransform: "uppercase",
             letterSpacing: "0.06em",
             color: "var(--text-tertiary)",
@@ -320,7 +320,7 @@ export function AiEditBar({
               alignItems: "center",
               padding: "4px 9px",
               borderRadius: 999,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 500,
               fontFamily: "inherit",
               background: "var(--surface-1)",
@@ -348,7 +348,7 @@ export function AiEditBar({
             background: "rgba(220,38,38,0.06)",
             border: "1px solid rgba(220,38,38,0.25)",
             color: "#b91c1c",
-            fontSize: 12,
+            fontSize: 13,
           }}
         >
           <AlertTriangle size={14} style={{ flexShrink: 0 }} />
@@ -404,7 +404,7 @@ export function AiEditBar({
             <div style={{ flex: "1 1 240px", display: "grid", gap: 6 }}>
               <div
                 style={{
-                  fontSize: 12,
+                  fontSize: 13,
                   color: "var(--text-primary)",
                   lineHeight: 1.45,
                 }}
@@ -421,7 +421,7 @@ export function AiEditBar({
                         alignItems: "center",
                         padding: "2px 8px",
                         borderRadius: 5,
-                        fontSize: 11,
+                        fontSize: 12,
                         background: "var(--accent-soft, rgba(91,149,255,0.12))",
                         border: "1px solid var(--hairline)",
                         color: "var(--text-primary)",
@@ -487,7 +487,7 @@ export function AiEditBar({
               <div style={{ flex: "1 1 240px", display: "grid", gap: 2 }}>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                   }}
@@ -498,7 +498,7 @@ export function AiEditBar({
                   </span>
                 </div>
                 {lastResult.v2vSuggestion.reason && (
-                  <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                  <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                     {lastResult.v2vSuggestion.reason}
                   </div>
                 )}

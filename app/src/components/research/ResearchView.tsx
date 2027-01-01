@@ -299,7 +299,7 @@ export function ResearchView({
         <div
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 20,
+            fontSize: 21,
             color: "var(--text-primary)",
             textTransform: "uppercase",
           }}
@@ -310,7 +310,7 @@ export function ResearchView({
           {spendLabel && (
             <span
               style={{
-                fontSize: 11.5,
+                fontSize: 12.5,
                 color: "var(--text-tertiary)",
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
               }}
@@ -363,10 +363,10 @@ export function ResearchView({
 
                 {landscape ? (
                   <>
-                    <p style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.55, margin: 0 }}>{landscape.text}</p>
+                    <p style={{ fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.55, margin: 0 }}>{landscape.text}</p>
                     <p
                       style={{
-                        fontSize: 11,
+                        fontSize: 12,
                         color: "var(--text-tertiary)",
                         marginTop: 10,
                         marginBottom: 0,
@@ -377,7 +377,7 @@ export function ResearchView({
                     </p>
                   </>
                 ) : (
-                  <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0 }}>Run a scan to generate a landscape summary.</p>
+                  <p style={{ fontSize: 14.5, color: "var(--text-tertiary)", margin: 0 }}>Run a scan to generate a landscape summary.</p>
                 )}
               </Card>
 
@@ -405,7 +405,7 @@ export function ResearchView({
                         <span
                           style={{
                             fontFamily: "var(--font-mono), ui-monospace, monospace",
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: "0.1em",
                             textTransform: "uppercase",
                             color: "var(--accent-ink)",
@@ -418,7 +418,7 @@ export function ResearchView({
                         style={{
                           flex: "1 1 160px",
                           minWidth: 0,
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: 500,
                           color: "var(--text-primary)",
                           overflow: "hidden",
@@ -433,7 +433,7 @@ export function ResearchView({
                           <Star size={10} fill="currentColor" />
                           {selfMetric?.ratingMilli != null ? (selfMetric.ratingMilli / 1000).toFixed(1) : "—"}
                         </Badge>
-                        <span style={{ fontSize: 13, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+                        <span style={{ fontSize: 14, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
                           {selfMetric?.reviewCount != null ? selfMetric.reviewCount.toLocaleString("en-IE") : "—"} reviews
                         </span>
                       </div>
@@ -575,7 +575,7 @@ export function ResearchView({
               background: var(--surface-2);
             }
             .mres-ad-advertiser {
-              font-size: 10.5px;
+              font-size: 11.5px;
               color: var(--text-tertiary);
               font-family: var(--font-mono), ui-monospace, monospace;
               margin: 0 0 6px;
@@ -584,7 +584,7 @@ export function ResearchView({
               text-overflow: ellipsis;
             }
             .mres-ad-copy {
-              font-size: 12.5px;
+              font-size: 13.5px;
               color: var(--text-secondary);
               line-height: 1.5;
               margin: 0 0 10px;
@@ -610,7 +610,7 @@ export function ResearchView({
               display: inline-flex;
               align-items: center;
               gap: 5px;
-              font-size: 11.5px;
+              font-size: 12.5px;
               font-weight: 600;
               color: var(--text-primary);
               background: var(--surface-2);
@@ -634,7 +634,7 @@ export function ResearchView({
               display: inline-flex;
               align-items: center;
               gap: 5px;
-              font-size: 10.5px;
+              font-size: 11.5px;
               font-weight: 600;
               color: var(--text-tertiary);
               background: transparent;
@@ -711,7 +711,7 @@ function StatTile({ icon, label, value, sub }: { icon: ReactNode; label: string;
         <span
           style={{
             fontFamily: "var(--font-mono), ui-monospace, monospace",
-            fontSize: 9.5,
+            fontSize: 10.5,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
           }}
@@ -722,7 +722,7 @@ function StatTile({ icon, label, value, sub }: { icon: ReactNode; label: string;
       <div
         style={{
           fontFamily: "var(--font-heading), sans-serif",
-          fontSize: 30,
+          fontSize: 31,
           lineHeight: 1.15,
           color: "var(--text-primary)",
           marginTop: 6,
@@ -736,7 +736,7 @@ function StatTile({ icon, label, value, sub }: { icon: ReactNode; label: string;
       {sub && (
         <div
           style={{
-            fontSize: 11,
+            fontSize: 12,
             color: "var(--text-tertiary)",
             marginTop: 2,
             overflow: "hidden",

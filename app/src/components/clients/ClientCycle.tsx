@@ -21,12 +21,12 @@ export function ClientCycle({ view }: { view: CoachCycle }) {
       <div className="bs-tiles" style={{ marginBottom: 16 }}>
         <div className="bs-tile">
           <span className="bs-tile-label">Today</span>
-          <span className="bs-tile-value" style={{ fontSize: 18 }}>{tracking && s.phase ? PHASE_LABEL[s.phase] : tracking ? "No period logged" : "Check-ins only"}</span>
+          <span className="bs-tile-value" style={{ fontSize: 19 }}>{tracking && s.phase ? PHASE_LABEL[s.phase] : tracking ? "No period logged" : "Check-ins only"}</span>
           {tracking && s.dayOfCycle !== null && <span className="bs-tile-label">{statusLine(s)}</span>}
         </div>
         <div className="bs-tile">
           <span className="bs-tile-label">Next period expected</span>
-          <span className="bs-tile-value" style={{ fontSize: 18 }}>{tracking && s.nextStart ? dayLabel(s.nextStart, { weekday: "short", day: "numeric", month: "short" }) : "n/a"}</span>
+          <span className="bs-tile-value" style={{ fontSize: 19 }}>{tracking && s.nextStart ? dayLabel(s.nextStart, { weekday: "short", day: "numeric", month: "short" }) : "n/a"}</span>
           {tracking && s.nextStart && <span className="bs-tile-label">{s.cyclesKnown === 0 ? "Assumes 28 days until there is history" : `Average cycle ${s.cycleLength} days from ${s.cyclesKnown} cycle${s.cyclesKnown === 1 ? "" : "s"}`}</span>}
         </div>
         <div className="bs-tile">

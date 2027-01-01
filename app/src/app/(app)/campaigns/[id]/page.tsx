@@ -127,7 +127,7 @@ export default async function CampaignDetailPage(
             background: "rgba(248,113,113,0.1)",
             border: "1px solid rgba(248,113,113,0.32)",
             color: "var(--text-primary)",
-            fontSize: 13.5,
+            fontSize: 14.5,
             lineHeight: 1.5,
           }}
         >
@@ -169,8 +169,8 @@ export default async function CampaignDetailPage(
           >
             {STAT_ITEMS.map(({ key, label }) => (
               <div key={key}>
-                <CardValue style={{ fontSize: 28 }}>{counts[key].toLocaleString()}</CardValue>
-                <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 4 }}>{label}</div>
+                <CardValue style={{ fontSize: 29 }}>{counts[key].toLocaleString()}</CardValue>
+                <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 4 }}>{label}</div>
               </div>
             ))}
           </div>

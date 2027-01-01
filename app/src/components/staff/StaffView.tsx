@@ -101,7 +101,7 @@ export function StaffView({
       <div>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
           <h3 style={sectionTitle}>Team</h3>
-          <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-tertiary)" }}>{roster.length}</span>
+          <span style={{ marginLeft: 10, fontSize: 13, color: "var(--text-tertiary)" }}>{roster.length}</span>
           <Button style={{ marginLeft: "auto" }} onClick={openCreate}>
             <Plus size={15} />
             New staff
@@ -122,8 +122,8 @@ export function StaffView({
                   <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
                     <Avatar initials={initials(s.name)} size={40} />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)", ...clip }}>{s.name}</div>
-                      <div style={{ fontSize: 12, color: "var(--text-tertiary)", ...clip }}>{s.title || "Instructor"}</div>
+                      <div style={{ fontSize: 15.5, fontWeight: 500, color: "var(--text-primary)", ...clip }}>{s.name}</div>
+                      <div style={{ fontSize: 13, color: "var(--text-tertiary)", ...clip }}>{s.title || "Instructor"}</div>
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
@@ -131,7 +131,7 @@ export function StaffView({
                       ? <Badge tone="green">Active</Badge>
                       : <Badge tone="neutral">Inactive</Badge>}
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 10 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 10 }}>
                     {PAY_TYPE_LABEL[s.payType]} · {euros(s.payRateCents)}
                   </div>
                 </button>
@@ -183,11 +183,11 @@ export function StaffView({
                 />
               ))}
               {payroll.length > 0 && (
-                <div style={{ ...payRow, background: "var(--surface-1)", fontSize: 13 }}>
+                <div style={{ ...payRow, background: "var(--surface-1)", fontSize: 14 }}>
                   <div style={{ color: "var(--text-tertiary)" }}>Total</div>
                   <div />
                   <div />
-                  <div style={{ textAlign: "right", fontFamily: "var(--font-heading), sans-serif", fontSize: 16 }}>
+                  <div style={{ textAlign: "right", fontFamily: "var(--font-heading), sans-serif", fontSize: 17 }}>
                     {euros(payrollTotal)}
                   </div>
                 </div>
@@ -238,7 +238,7 @@ export function StaffView({
             </div>
           </div>
         </div>
-        <p style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 10, lineHeight: 1.6 }}>
+        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 10, lineHeight: 1.6 }}>
           Classes are matched to staff by instructor name. Set a staff member&apos;s name to match the instructor on
           their classes. Hourly pay uses rota shifts when the person has any in the dates, otherwise their classes.
           Fixed pay is a monthly amount, prorated to the dates.
@@ -295,7 +295,7 @@ function PayrollRowEditor({
         <span style={clip}>{staffName}</span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>€</span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 14 }}>€</span>
         <input
           type="number"
           min={0}
@@ -305,7 +305,7 @@ function PayrollRowEditor({
           onBlur={() => commit(payType, amount)}
           style={inlineInput}
         />
-        <span style={{ color: "var(--text-tertiary)", fontSize: 11 }}>{unit}</span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>{unit}</span>
       </div>
       <div>
         <select
@@ -323,8 +323,8 @@ function PayrollRowEditor({
         </select>
       </div>
       <div style={{ textAlign: "right" }}>
-        <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 15 }}>{euros(row.grossCents)}</div>
-        <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{basis}</div>
+        <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 16 }}>{euros(row.grossCents)}</div>
+        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{basis}</div>
       </div>
     </div>
   );
@@ -344,7 +344,7 @@ function RangeControls({
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <input type="date" value={from} onChange={(e) => onChange(e.target.value, to)} style={inlineDate} aria-label="From" />
-      <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>→</span>
+      <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>→</span>
       <input type="date" value={to} onChange={(e) => onChange(from, e.target.value)} style={inlineDate} aria-label="To" />
     </div>
   );
@@ -496,8 +496,8 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
   return (
     <button type="button" onClick={() => onChange(!on)} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}>
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13, color: "var(--text-primary)" }}>{label}</div>
-        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{hint}</div>}
+        <div style={{ fontSize: 14, color: "var(--text-primary)" }}>{label}</div>
+        {hint && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{hint}</div>}
       </div>
       <span style={{ width: 40, height: 23, borderRadius: 999, background: on ? "var(--accent)" : "var(--surface-2)", border: "1px solid var(--hairline)", position: "relative", flexShrink: 0, transition: "background 0.15s var(--ease)" }}>
         <span style={{ position: "absolute", top: 2, left: on ? 19 : 2, width: 17, height: 17, borderRadius: "50%", background: "#fff", transition: "left 0.15s var(--ease)" }} />
@@ -509,7 +509,7 @@ function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: bool
 const sectionTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: "var(--font-heading), sans-serif",
-  fontSize: 16,
+  fontSize: 17,
   textTransform: "uppercase",
   letterSpacing: "0.02em",
 };
@@ -526,7 +526,7 @@ const emptyRow: React.CSSProperties = {
   padding: "26px 16px",
   textAlign: "center",
   color: "var(--text-tertiary)",
-  fontSize: 13,
+  fontSize: 14,
 };
 const payRow: React.CSSProperties = {
   display: "grid",
@@ -535,7 +535,7 @@ const payRow: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const perfRow: React.CSSProperties = {
   display: "grid",
@@ -544,11 +544,11 @@ const perfRow: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -557,7 +557,7 @@ const headRow: React.CSSProperties = {
 const num: React.CSSProperties = {
   textAlign: "right",
   fontFamily: "var(--font-mono), monospace",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontVariantNumeric: "tabular-nums",
 };
 const clip: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
@@ -569,7 +569,7 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };
 const inlineInput: React.CSSProperties = {
   width: 90,
@@ -579,7 +579,7 @@ const inlineInput: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-2)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };
 const inlineSelect: React.CSSProperties = {
   height: 34,
@@ -588,7 +588,7 @@ const inlineSelect: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-2)",
   color: "var(--text-primary)",
-  fontSize: 12.5,
+  fontSize: 13.5,
 };
 const inlineDate: React.CSSProperties = {
   height: 34,
@@ -597,5 +597,5 @@ const inlineDate: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 12.5,
+  fontSize: 13.5,
 };

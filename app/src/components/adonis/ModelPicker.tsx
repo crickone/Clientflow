@@ -94,7 +94,7 @@ export function ModelPicker({
         borderRadius: 7,
         background: "transparent",
         color: "var(--text-secondary)",
-        fontSize: 12.5,
+        fontSize: 13.5,
         fontWeight: 500,
         lineHeight: 1.3,
         fontFamily: "inherit",
@@ -110,7 +110,7 @@ export function ModelPicker({
         borderRadius: 999,
         background: "transparent",
         color: "var(--text-tertiary)",
-        fontSize: 12,
+        fontSize: 13,
         lineHeight: 1.3,
         fontFamily: "inherit",
         whiteSpace: "nowrap",
@@ -175,7 +175,7 @@ export function ModelPicker({
                       border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
                       background: selected ? "var(--accent-soft)" : "var(--surface-2)",
                       color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: selected ? 600 : 500,
                       cursor: pending ? "wait" : "pointer",
                       textAlign: "center",
@@ -212,7 +212,7 @@ export function ModelPicker({
                 <span style={{ color: selected ? "var(--text-primary)" : undefined, fontWeight: selected ? 600 : 500 }}>
                   {choice.label}
                 </span>
-                <span style={{ fontSize: 11.5, color: "var(--text-tertiary)", lineHeight: 1.35 }}>
+                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.35 }}>
                   {locked ? "Needs setup" : choice.note}
                 </span>
               </span>

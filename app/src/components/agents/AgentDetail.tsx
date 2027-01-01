@@ -135,7 +135,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
       <div
         style={{
           fontFamily: "var(--font-mono), ui-monospace, monospace",
-          fontSize: 11,
+          fontSize: 12,
           letterSpacing: "0.12em",
           textTransform: "uppercase",
           color: "var(--text-tertiary)",
@@ -157,7 +157,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
       <div
         style={{
           fontFamily: "var(--font-heading), sans-serif",
-          fontSize: 19,
+          fontSize: 20,
           letterSpacing: "-0.01em",
           textTransform: "uppercase",
           color: "var(--text-primary)",
@@ -167,7 +167,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
         {title}
       </div>
       {subtitle && (
-        <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4, lineHeight: 1.45 }}>
+        <div style={{ fontSize: 14, color: "var(--text-tertiary)", marginTop: 4, lineHeight: 1.45 }}>
           {subtitle}
         </div>
       )}
@@ -193,12 +193,12 @@ function RolesSection({ mandate, roles, dormant }: { mandate?: string; roles?: s
         <SectionLabel>Roles — what this agent handles</SectionLabel>
         <Card>
           {mandate && (
-            <p style={{ fontSize: 14, lineHeight: 1.55, color: "var(--text-primary)", fontWeight: 500, margin: "0 0 16px" }}>
+            <p style={{ fontSize: 15, lineHeight: 1.55, color: "var(--text-primary)", fontWeight: 500, margin: "0 0 16px" }}>
               {mandate}
             </p>
           )}
           {dormant && (
-            <div style={{ fontSize: 11, fontStyle: "italic", color: "var(--text-tertiary)", marginBottom: 16 }}>
+            <div style={{ fontSize: 12, fontStyle: "italic", color: "var(--text-tertiary)", marginBottom: 16 }}>
               Not currently running
             </div>
           )}
@@ -206,7 +206,7 @@ function RolesSection({ mandate, roles, dormant }: { mandate?: string; roles?: s
             {roles.map((role) => (
               <li
                 key={role}
-                style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 13, lineHeight: 1.55, color: "var(--text-secondary)" }}
+                style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 14, lineHeight: 1.55, color: "var(--text-secondary)" }}
               >
                 <CircleCheck size={14} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: 2, color: "var(--accent)" }} aria-hidden />
                 <span>{role}</span>
@@ -241,7 +241,7 @@ function LockedLayer({ index, title, text }: { index: number; title: string; tex
       </div>
       <div
         style={{
-          fontSize: 13,
+          fontSize: 14,
           lineHeight: 1.6,
           color: "var(--text-secondary)",
           whiteSpace: "pre-wrap",
@@ -262,7 +262,7 @@ function EditableLayer({ index, agentKey, initial }: { index: number; agentKey: 
         <CardLabel>{index} · Operator instructions</CardLabel>
         <Badge tone="amber">Editable</Badge>
       </div>
-      <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "0 0 12px", lineHeight: 1.5 }}>
+      <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "0 0 12px", lineHeight: 1.5 }}>
         Extra guidance layered on top of the base playbook and business context — tone, priorities, things to always or
         never do. This is the only layer you can edit; it's still bound by the safety rails below.
       </p>
@@ -345,7 +345,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
               }}
             >
               <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ fontSize: 13.5, fontWeight: 600, color: selected ? "var(--accent-ink)" : "var(--text-primary)" }}>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: selected ? "var(--accent-ink)" : "var(--text-primary)" }}>
                   {choice.label}
                 </span>
                 {selected && choice.adaptiveThinking && (
@@ -357,7 +357,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
                   </Badge>
                 )}
               </span>
-              <span style={{ fontSize: 11.5, color: "var(--text-tertiary)", lineHeight: 1.4 }}>{choice.note}</span>
+              <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.4 }}>{choice.note}</span>
             </button>
           );
         })}
@@ -376,7 +376,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
           <span
             style={{
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 10.5,
+              fontSize: 11.5,
               letterSpacing: "0.1em",
               textTransform: "uppercase",
               color: "var(--text-tertiary)",
@@ -388,7 +388,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
             <span
               style={{
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--accent-ink)",
                 fontWeight: 600,
               }}
@@ -425,7 +425,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
                       border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
                       background: selected ? "var(--accent-soft)" : "var(--surface-2)",
                       color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: selected ? 600 : 500,
                       cursor: pending ? "wait" : "pointer",
                       textAlign: "center",
@@ -437,12 +437,12 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
                 );
               })}
             </div>
-            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "10px 0 0", lineHeight: 1.45 }}>
+            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "10px 0 0", lineHeight: 1.45 }}>
               {activeEffortOption.note} Background jobs (photo tagging, short rewrites) automatically stay on Low/Medium to keep costs lean.
             </p>
           </>
         ) : (
-          <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.45 }}>
+          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.45 }}>
             Thinking effort applies to Anthropic Claude models (Sonnet 5.6 and Opus 5.6). Select a Claude model above to adjust reasoning depth.
           </p>
         )}
@@ -452,7 +452,7 @@ function ModelCard({ agent, openRouterConfigured }: { agent: Agent; openRouterCo
         <div
           style={{
             marginTop: 8,
-            fontSize: 11,
+            fontSize: 12,
             color: "var(--text-tertiary)",
             fontFamily: "var(--font-mono), ui-monospace, monospace",
           }}
@@ -583,11 +583,11 @@ function SkillsSection({
       <SectionLabel>Skills — standing instructions this agent follows</SectionLabel>
       <Card>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
-          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5, maxWidth: 620 }}>
+          <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5, maxWidth: 620 }}>
             A skill is a block of instructions kept for this account and shared across agents. Switching one on adds it to this agent&apos;s system prompt on every message; it sits above the operator instructions, so anything you write there still wins.
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
-            <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+            <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 13, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
               {on.size} / {skills.length} on
               {charCount > 0 ? ` · ${charCount.toLocaleString()} chars every message` : ""}
               {onDemandCount > 0 ? ` · ${onDemandCount} on request` : ""}
@@ -609,7 +609,7 @@ function SkillsSection({
           </div>
         )}
         {skills.length === 0 ? (
-          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
+          <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>
             No skills yet. Add one above — it becomes available to every agent on this account.
           </p>
         ) : (
@@ -620,8 +620,8 @@ function SkillsSection({
                 style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "10px 0", borderTop: "1px solid var(--hairline)" }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>{s.name}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2, lineHeight: 1.45 }}>
+                  <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>{s.name}</div>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2, lineHeight: 1.45 }}>
                     {s.description ? `${s.description} · ` : ""}
                     {s.loadMode === "always"
                       ? `${s.size.toLocaleString()} chars on every message`
@@ -699,7 +699,7 @@ function ToolAccessSection({ agentKey, toolNames, groups, disabledTools }: { age
       <section>
         <SectionLabel>Tools — what this agent can use</SectionLabel>
         <Card>
-          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontStyle: "italic", margin: 0 }}>
+          <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", fontStyle: "italic", margin: 0 }}>
             No tools yet — this agent isn&apos;t running.
           </p>
         </Card>
@@ -712,10 +712,10 @@ function ToolAccessSection({ agentKey, toolNames, groups, disabledTools }: { age
       <SectionLabel>Tools — what this agent can use</SectionLabel>
       <Card>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 18, flexWrap: "wrap" }}>
-          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5, maxWidth: 620 }}>
+          <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5, maxWidth: 620 }}>
             Turn individual tools on or off. A tool switched off is removed from the agent&apos;s toolkit entirely — it can&apos;t use it and won&apos;t know it exists. Sends and other changes still need your approval regardless.
           </p>
-          <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+          <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 13, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
             {enabledCount} / {toolNames.length} on
           </span>
         </div>
@@ -731,8 +731,8 @@ function ToolAccessSection({ agentKey, toolNames, groups, disabledTools }: { age
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>{g.label}</div>
-                    <div style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{g.label}</div>
+                    <div style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                       {on}/{total} on
                     </div>
                   </div>
@@ -750,7 +750,7 @@ function ToolAccessSection({ agentKey, toolNames, groups, disabledTools }: { age
                       <li key={t} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 0", borderTop: "1px solid var(--hairline)" }}>
                         <span
                           style={{
-                            fontSize: 12.5,
+                            fontSize: 13.5,
                             color: isOn ? "var(--text-secondary)" : "var(--text-tertiary)",
                             textTransform: "capitalize",
                             overflow: "hidden",
@@ -801,7 +801,7 @@ function UsageCard({ usageCents, capCents }: { usageCents: number; capCents: num
           display: "flex",
           justifyContent: "space-between",
           fontFamily: "var(--font-mono), ui-monospace, monospace",
-          fontSize: 12,
+          fontSize: 13,
           color: "var(--text-tertiary)",
         }}
       >

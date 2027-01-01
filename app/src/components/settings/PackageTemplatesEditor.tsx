@@ -46,7 +46,7 @@ export function PackageTemplatesEditor({ items, therapies }: Props) {
             padding: "24px 0",
             textAlign: "center",
             color: "var(--text-tertiary)",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           Add at least one active therapy in Settings → Therapies first.
@@ -95,7 +95,7 @@ function Empty() {
         padding: "32px 0",
         textAlign: "center",
         color: "var(--text-tertiary)",
-        fontSize: 13,
+        fontSize: 14,
       }}
     >
       No templates yet. E.g. &quot;HBOT 10-pack — €855, valid 12 months&quot;.
@@ -144,7 +144,7 @@ function Row({
             <span
               style={{
                 color: "var(--text-primary)",
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: 500,
               }}
             >
@@ -155,7 +155,7 @@ function Row({
           <div
             style={{
               color: "var(--text-secondary)",
-              fontSize: 13,
+              fontSize: 14,
               marginTop: 4,
               display: "flex",
               alignItems: "center",
@@ -385,11 +385,11 @@ function TemplateForm({
                   fontFamily: "inherit",
                 }}
               >
-                <span style={{ fontSize: 14, fontWeight: 500 }}>{t.name}</span>
+                <span style={{ fontSize: 15, fontWeight: 500 }}>{t.name}</span>
                 <span
                   style={{
                     display: "block",
-                    fontSize: 11,
+                    fontSize: 12,
                     color: "var(--text-tertiary)",
                     marginTop: 2,
                   }}
@@ -428,7 +428,7 @@ function TemplateForm({
             onClick={autoPrice}
             style={{
               marginTop: 4,
-              fontSize: 11,
+              fontSize: 12,
               background: "transparent",
               border: "none",
               color: "var(--text-tertiary)",
@@ -469,7 +469,7 @@ function TemplateForm({
           display: "inline-flex",
           alignItems: "center",
           gap: 8,
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-secondary)",
           cursor: "pointer",
         }}

@@ -144,7 +144,7 @@ export function SlideFilmstrip({
                 color: "var(--text-tertiary)",
                 cursor: "pointer",
                 fontFamily: "inherit",
-                fontSize: 11,
+                fontSize: 12,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
@@ -160,7 +160,7 @@ export function SlideFilmstrip({
       </DndContext>
       <div
         style={{
-          fontSize: 11,
+          fontSize: 12,
           color: "var(--text-tertiary)",
           letterSpacing: "0.02em",
           textAlign: "center",
@@ -255,7 +255,7 @@ function FilmstripSlide({
     >
       <div
         style={{
-          fontSize: 9.5,
+          fontSize: 10.5,
           fontWeight: 600,
           color: isActive ? "var(--text-primary)" : "var(--text-tertiary)",
           letterSpacing: "0.08em",

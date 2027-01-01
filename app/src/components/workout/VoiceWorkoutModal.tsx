@@ -134,7 +134,7 @@ export function VoiceWorkoutModal({
                 border: `1.5px solid ${isRecording ? "#ef4444" : "var(--accent)"}`,
                 background: isRecording ? "rgba(239, 68, 68, 0.14)" : "var(--accent-soft)",
                 color: isRecording ? "#f87171" : "var(--accent-ink)",
-                fontSize: 13.5,
+                fontSize: 14.5,
                 fontWeight: 600,
                 cursor: isTranscribing || generating ? "not-allowed" : "pointer",
                 fontFamily: "inherit",
@@ -157,7 +157,7 @@ export function VoiceWorkoutModal({
                 </>
               )}
             </button>
-            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
               {isRecording
                 ? "Listening — tap stop to auto-build"
                 : "Or type below and press Build"}
@@ -179,7 +179,7 @@ export function VoiceWorkoutModal({
                   type="button"
                   onClick={() => setPrompt(ex)}
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     padding: "5px 9px",
                     borderRadius: 8,
                     border: "1px solid var(--hairline)",
@@ -233,15 +233,15 @@ export function VoiceWorkoutModal({
               }}
             >
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--text-primary)" }}>{draft.name}</div>
+                <div style={{ fontSize: 16.5, fontWeight: 700, color: "var(--text-primary)" }}>{draft.name}</div>
                 {stats && (
-                  <span style={{ fontSize: 11.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+                  <span style={{ fontSize: 12.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
                     {draft.exercises.length} exercises · {stats.videos} with video
                   </span>
                 )}
               </div>
               {draft.instructions && (
-                <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                   {draft.instructions}
                 </div>
               )}
@@ -251,7 +251,7 @@ export function VoiceWorkoutModal({
                 if (items.length === 0) return null;
                 return (
                   <div key={sec} style={{ display: "grid", gap: 5 }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                       {SECTION_LABEL[sec]}
                     </div>
                     {items.map((ex, idx) => {
@@ -277,13 +277,13 @@ export function VoiceWorkoutModal({
                                   <Play size={9} fill="currentColor" />
                                 </span>
                               )}
-                              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>{ex.name}</span>
+                              <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{ex.name}</span>
                             </div>
                             {ex.notes && (
-                              <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{ex.notes}</div>
+                              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{ex.notes}</div>
                             )}
                           </div>
-                          <span style={{ fontSize: 12, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace", whiteSpace: "nowrap" }}>
+                          <span style={{ fontSize: 13, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace", whiteSpace: "nowrap" }}>
                             {ex.sets} × {ex.reps || "10"}
                             {ex.restSeconds > 0 ? ` · ${ex.restSeconds}s` : ""}
                           </span>

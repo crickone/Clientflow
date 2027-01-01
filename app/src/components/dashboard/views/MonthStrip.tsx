@@ -71,7 +71,7 @@ export function MonthStrip({ figures, label = "This month" }: { figures: MonthFi
                     background: "var(--surface-3)",
                     border: "1px solid var(--hairline)",
                     color: "var(--text-primary)",
-                    fontSize: 12,
+                    fontSize: 13,
                     padding: "11px 13px",
                     borderRadius: "var(--radius-md, 10px)",
                     boxShadow: "var(--shadow-3)",
@@ -87,7 +87,7 @@ export function MonthStrip({ figures, label = "This month" }: { figures: MonthFi
                   {f.breakdown.title && (
                     <div
                       style={{
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         textTransform: "uppercase",
                         letterSpacing: "0.04em",
@@ -125,7 +125,7 @@ export function MonthStrip({ figures, label = "This month" }: { figures: MonthFi
                             {row.meta && (
                               <span
                                 style={{
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   color: "var(--text-tertiary)",
                                   overflow: "hidden",
                                   textOverflow: "ellipsis",
@@ -160,7 +160,7 @@ export function MonthStrip({ figures, label = "This month" }: { figures: MonthFi
                       style={{
                         borderTop: "1px solid var(--hairline)",
                         paddingTop: 7,
-                        fontSize: 11,
+                        fontSize: 12,
                         color: "var(--text-tertiary)",
                         lineHeight: 1.4,
                       }}

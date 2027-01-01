@@ -23,7 +23,7 @@ export function RequestActions({
   const [pending, start] = useTransition();
 
   if (status === "fulfilled") {
-    return <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>Site created</span>;
+    return <span style={{ color: "var(--text-tertiary)", fontSize: 14 }}>Site created</span>;
   }
 
   return (

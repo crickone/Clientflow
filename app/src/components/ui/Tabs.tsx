@@ -45,7 +45,7 @@ export const TabsTrigger = React.forwardRef<
       padding: "0 12px",
       cursor: "pointer",
       font: "inherit",
-      fontSize: 13.5,
+      fontSize: 14.5,
       fontWeight: 500,
       background: "transparent",
       border: "1px solid transparent",

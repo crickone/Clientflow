@@ -136,7 +136,7 @@ export const VOUCHERS_WIDGETS = {
     },
     render: (d: { currency: string; data: { label: string; Bought: number; Redeemed: number }[] }) =>
       d.data.every((r) => r.Bought === 0 && r.Redeemed === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>
           No voucher purchases or redemptions in this period.
         </div>
       ) : (

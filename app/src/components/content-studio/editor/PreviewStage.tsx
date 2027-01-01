@@ -779,7 +779,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
               display: "grid",
               placeItems: "center",
               color: "var(--text-tertiary)",
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             No main clip
@@ -1025,7 +1025,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
         <div
           style={{
             fontFamily: "var(--font-mono, ui-monospace, monospace)",
-            fontSize: 13,
+            fontSize: 14,
             color: "var(--text-primary)",
             minWidth: 92,
             textAlign: "center",
@@ -1037,7 +1037,7 @@ export const PreviewStage = forwardRef<PreviewHandle, Props>(function PreviewSta
         {edit.endCard?.enabled && (
           <span
             style={{
-              fontSize: 11,
+              fontSize: 12,
               color: "var(--text-tertiary)",
               border: "1px solid var(--hairline)",
               borderRadius: 999,

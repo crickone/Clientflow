@@ -41,7 +41,7 @@ export function RevenueLine({ data, height = 260 }: { data: { day: string; total
           <CartesianGrid vertical={false} stroke="var(--hairline)" />
           <XAxis
             dataKey="day"
-            tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+            tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
             tickFormatter={(d: string) => formatShortDateLabel(d)}
             axisLine={false}
             tickLine={false}
@@ -49,7 +49,7 @@ export function RevenueLine({ data, height = 260 }: { data: { day: string; total
             minTickGap={20}
           />
           <YAxis
-            tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+            tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
             axisLine={false}
             tickLine={false}
             width={54}

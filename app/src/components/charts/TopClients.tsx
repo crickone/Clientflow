@@ -41,7 +41,7 @@ export function TopClients({ data }: { data: Row[] }) {
           <CartesianGrid horizontal={false} stroke="var(--hairline)" />
           <XAxis
             type="number"
-            tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+            tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
             axisLine={false}
             tickLine={false}
             tickFormatter={(v: number) => formatCompactCurrency(v)}
@@ -49,7 +49,7 @@ export function TopClients({ data }: { data: Row[] }) {
           <YAxis
             type="category"
             dataKey="name"
-            tick={{ fontSize: 12, fill: "var(--text-secondary)" }}
+            tick={{ fontSize: 13, fill: "var(--text-secondary)" }}
             width={140}
             axisLine={false}
             tickLine={false}

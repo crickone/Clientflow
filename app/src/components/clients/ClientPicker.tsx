@@ -59,7 +59,7 @@ export function ClientPicker({
           </div>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-tertiary)",
               marginTop: 2,
             }}
@@ -103,7 +103,7 @@ export function ClientPicker({
               borderRadius: "var(--radius)",
               cursor: "pointer",
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
               fontFamily: "inherit",
             }}
           >
@@ -118,7 +118,7 @@ export function ClientPicker({
             style={{
               padding: "10px 12px",
               color: "var(--text-tertiary)",
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             No matches for &quot;{q}&quot;.

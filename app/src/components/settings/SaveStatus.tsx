@@ -82,7 +82,7 @@ export function SaveStatus({ autosave, sticky = true }: Props) {
           display: "inline-flex",
           alignItems: "center",
           gap: 6,
-          fontSize: 12.5,
+          fontSize: 13.5,
           color: tone.colour,
           fontVariantNumeric: "tabular-nums",
         }}

@@ -76,7 +76,7 @@ export function QuickAddClientForm({
       </div>
       <p
         style={{
-          fontSize: 12,
+          fontSize: 13,
           color: "var(--text-tertiary)",
           margin: 0,
         }}

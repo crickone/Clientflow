@@ -40,18 +40,18 @@ export function ProgressPhotoCompare({ entries }: { entries: CheckinPhotoEntry[]
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Columns2 size={16} style={{ color: "var(--text-secondary)" }} aria-hidden />
-          <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
+          <span style={{ fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)" }}>
             Compare progress photos
           </span>
         </div>
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           {entries.length} check-ins with photos
         </span>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Before</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Before</span>
           <select
             aria-label="Before check-in date"
             value={leftIdx}
@@ -67,7 +67,7 @@ export function ProgressPhotoCompare({ entries }: { entries: CheckinPhotoEntry[]
         </label>
 
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>After</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>After</span>
           <select
             aria-label="After check-in date"
             value={rightIdx}
@@ -117,7 +117,7 @@ function PhotoSlot({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 12.5,
+          fontSize: 13.5,
           color: "var(--text-tertiary)",
           padding: 12,
           textAlign: "center",
@@ -160,7 +160,7 @@ function PhotoSlot({
           style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
         />
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, color: "var(--text-secondary)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{photo.label}</span>
         <span style={{ color: "var(--text-tertiary)", flexShrink: 0 }}>{dateLabel}</span>
       </div>
@@ -175,5 +175,5 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-2)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

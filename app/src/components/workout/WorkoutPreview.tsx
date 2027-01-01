@@ -31,7 +31,7 @@ export function WorkoutPreview({ workout, media }: { workout: WorkoutInput; medi
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout/workouts")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 22, textTransform: "uppercase" }}>Workout Preview</h1>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 23, textTransform: "uppercase" }}>Workout Preview</h1>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10 }}>
           <Button variant="outline" onClick={() => router.push(`/workout/workouts/${workout.id}`)}>
             <Pencil size={14} /> Edit
@@ -43,7 +43,7 @@ export function WorkoutPreview({ workout, media }: { workout: WorkoutInput; medi
       </div>
 
       <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-1)", padding: 26, display: "flex", flexDirection: "column", gap: 22 }}>
-        <h2 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 26 }}>{workout.name}</h2>
+        <h2 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 27 }}>{workout.name}</h2>
 
         <ExerciseSections exercises={workout.exercises} instructions={workout.instructions} media={media} />
       </div>

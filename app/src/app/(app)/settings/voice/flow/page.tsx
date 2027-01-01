@@ -38,7 +38,7 @@ export default async function CallFlowPage() {
         actions={
           <Link
             href="/settings/lead-follow-ups"
-            style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
           >
             Message sending hours
           </Link>

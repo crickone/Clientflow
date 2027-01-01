@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 function Retry({ onRetry }: { onRetry: () => void }) {
   const router = useRouter();
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, color: "var(--text-tertiary)", fontSize: 13 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, color: "var(--text-tertiary)", fontSize: 14 }}>
       <span>Couldn&rsquo;t load this widget.</span>
       <Button
         variant="ghost"

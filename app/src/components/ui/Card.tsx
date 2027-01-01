@@ -50,7 +50,7 @@ export function CardLabel({
       {...rest}
       style={{
         fontFamily: "inherit",
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: 500,
         color: "var(--text-tertiary)",
         letterSpacing: "-0.004em",
@@ -74,7 +74,7 @@ export function CardValue({
       {...rest}
       style={{
         fontFamily: "var(--font-heading), sans-serif",
-        fontSize: 32,
+        fontSize: 33,
         fontWeight: 600,
         color: "var(--text-primary)",
         lineHeight: 1.05,

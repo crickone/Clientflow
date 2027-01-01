@@ -74,7 +74,7 @@ export function AgentOrgChart({ agents, usageByAgent, usageByModel, capCents, mo
             <div
               style={{
                 fontFamily: "var(--font-heading), sans-serif",
-                fontSize: 26,
+                fontSize: 27,
                 color: "var(--text-primary)",
                 textTransform: "uppercase",
               }}
@@ -83,7 +83,7 @@ export function AgentOrgChart({ agents, usageByAgent, usageByModel, capCents, mo
               <span
                 style={{
                   fontFamily: "var(--font-mono), ui-monospace, monospace",
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-tertiary)",
                   textTransform: "none",
                 }}
@@ -94,7 +94,7 @@ export function AgentOrgChart({ agents, usageByAgent, usageByModel, capCents, mo
           </div>
           <div style={{ flex: "1 1 240px", maxWidth: 380 }}>
             <UsageMeter valueCents={monthCents} capCents={capCents} />
-            <Link href="/settings/usage" style={{ display: "inline-block", marginTop: 8, fontSize: 12.5, color: "var(--accent)" }}>
+            <Link href="/settings/usage" style={{ display: "inline-block", marginTop: 8, fontSize: 13.5, color: "var(--accent)" }}>
               See what it went on
             </Link>
           </div>
@@ -105,7 +105,7 @@ export function AgentOrgChart({ agents, usageByAgent, usageByModel, capCents, mo
             <div
               style={{
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
-                fontSize: 10.5,
+                fontSize: 11.5,
                 letterSpacing: "0.1em",
                 textTransform: "uppercase",
                 color: "var(--text-tertiary)",
@@ -124,7 +124,7 @@ export function AgentOrgChart({ agents, usageByAgent, usageByModel, capCents, mo
                         display: "flex",
                         justifyContent: "space-between",
                         gap: 12,
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         color: "var(--text-secondary)",
                         marginBottom: 4,
                       }}
@@ -337,7 +337,7 @@ function AgentCard({
             <span
               style={{
                 fontFamily: "var(--font-heading), sans-serif",
-                fontSize: isOrchestrator ? 23 : 16,
+                fontSize: isOrchestrator ? 24 : 17,
                 color: "var(--text-primary)",
                 textTransform: "uppercase",
                 letterSpacing: "-0.005em",
@@ -377,7 +377,7 @@ function AgentCard({
         <p
           style={{
             color: "var(--text-secondary)",
-            fontSize: isOrchestrator ? 14 : 13,
+            fontSize: isOrchestrator ? 15 : 14,
             lineHeight: 1.55,
             margin: isOrchestrator ? "0 0 18px" : "0 0 12px",
           }}
@@ -388,7 +388,7 @@ function AgentCard({
         {!active && (
           <div
             style={{
-              fontSize: 11,
+              fontSize: 12,
               fontStyle: "italic",
               color: "var(--text-tertiary)",
               marginBottom: 12,
@@ -445,7 +445,7 @@ function StatusPill({ active }: { active: boolean }) {
         padding: "3px 9px",
         borderRadius: "var(--radius)",
         fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: 10,
+        fontSize: 11,
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         whiteSpace: "nowrap",
@@ -508,7 +508,7 @@ function UsageMeter({
           display: "flex",
           justifyContent: "space-between",
           fontFamily: "var(--font-mono), ui-monospace, monospace",
-          fontSize: compact ? 10.5 : 11,
+          fontSize: compact ? 11.5 : 12,
           color: "var(--text-tertiary)",
         }}
       >

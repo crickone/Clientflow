@@ -31,8 +31,8 @@ const CAPABILITIES = [
   { icon: Target, title: "Ads", body: "Run ads on your own ad account. Meta bills you directly." },
 ] as const;
 
-const muted: React.CSSProperties = { fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 };
-const sectionLabel: React.CSSProperties = { fontSize: 12.5, fontWeight: 500, color: "var(--text-tertiary)" };
+const muted: React.CSSProperties = { fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.5 };
+const sectionLabel: React.CSSProperties = { fontSize: 13.5, fontWeight: 500, color: "var(--text-tertiary)" };
 
 export function FacebookConnectCard({
   configured,
@@ -97,7 +97,7 @@ export function FacebookConnectCard({
       {offers.map((o) => (
         <div key={o.pageId} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
           <div style={{ flex: "1 1 220px", minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{o.pageName ?? o.pageId}</div>
+            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{o.pageName ?? o.pageId}</div>
             <div style={{ ...muted, marginTop: 3 }}>{o.igUsername ? `@${o.igUsername}` : "No Instagram linked"}</div>
           </div>
           <Button variant="outline" size="sm" onClick={() => connectPage(o.pageId)} disabled={busy}>
@@ -161,7 +161,7 @@ export function FacebookConnectCard({
             <div key={title} style={{ display: "flex", gap: 12, padding: 14, border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
               <Icon size={18} strokeWidth={1.75} style={{ color: "var(--accent)", flexShrink: 0, marginTop: 1 }} />
               <div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{title}</div>
+                <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{title}</div>
                 <div style={{ ...muted, marginTop: 2 }}>{body}</div>
               </div>
             </div>
@@ -210,7 +210,7 @@ export function FacebookConnectCard({
           <div key={p.pageId} style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 220px", minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{p.pageName ?? p.pageId}</span>
+                <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{p.pageName ?? p.pageId}</span>
                 {p.pageId === posting.pageId && pages.length > 1 && <Badge tone="success">In use</Badge>}
               </div>
               <div style={{ ...muted, display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
@@ -218,7 +218,7 @@ export function FacebookConnectCard({
                 {p.igUsername ?? "No Instagram linked"}
               </div>
               {p.needsReconnectAt && (
-                <div style={{ fontSize: 13, color: "var(--warning)", lineHeight: 1.5, marginTop: 6 }}>
+                <div style={{ fontSize: 14, color: "var(--warning)", lineHeight: 1.5, marginTop: 6 }}>
                   Facebook stopped accepting this connection on{" "}
                   {new Date(p.needsReconnectAt).toLocaleDateString("en-IE", { day: "numeric", month: "long" })}. Reconnect below to start posts, replies and
                   lead ads again.{p.needsReconnectReason ? ` Facebook said: ${p.needsReconnectReason}` : ""}
@@ -258,7 +258,7 @@ export function FacebookConnectCard({
             {inUse.map((a) => (
               <div key={a.adAccountId} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <Megaphone size={15} strokeWidth={1.75} style={{ color: "var(--text-tertiary)" }} />
-                <span style={{ fontSize: 14, color: "var(--text-primary)" }}>{a.name ?? a.adAccountId}</span>
+                <span style={{ fontSize: 15, color: "var(--text-primary)" }}>{a.name ?? a.adAccountId}</span>
                 {a.currency && <span style={muted}>{a.currency}</span>}
                 {a.accountStatus !== null && a.accountStatus !== 1 && <Badge tone="warning">Check in Ads Manager</Badge>}
                 <Button variant="ghost" size="sm" onClick={() => chooseAdAccount(a.adAccountId, false)} disabled={busy} style={{ marginLeft: "auto" }}>
@@ -280,7 +280,7 @@ export function FacebookConnectCard({
                   border: "1px solid var(--hairline)",
                   background: "var(--surface-2)",
                   color: "var(--text-primary)",
-                  fontSize: 14,
+                  fontSize: 15,
                 }}
               >
                 <option value="">{inUse.length ? "Add another ad account" : "Choose an ad account"}</option>
@@ -298,7 +298,7 @@ export function FacebookConnectCard({
 
       <Card style={{ padding: 24, display: "grid", gap: 10 }}>
         {ready.map((r) => (
-          <div key={r.label} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: r.ok ? "var(--text-primary)" : "var(--text-tertiary)" }}>
+          <div key={r.label} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, color: r.ok ? "var(--text-primary)" : "var(--text-tertiary)" }}>
             <span
               style={{
                 width: 18,

@@ -39,7 +39,7 @@ export function RangePicker() {
             style={{
               padding: "6px 14px",
               borderRadius: "var(--radius)",
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: 500,
               color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
               background: isActive ? "var(--bg)" : "transparent",

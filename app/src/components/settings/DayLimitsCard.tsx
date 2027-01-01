@@ -27,7 +27,7 @@ interface Draft {
   max: string;
 }
 
-const hint: React.CSSProperties = { margin: "0 0 12px", fontSize: 12.5, lineHeight: 1.55, color: "var(--text-tertiary)" };
+const hint: React.CSSProperties = { margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.55, color: "var(--text-tertiary)" };
 const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" };
 
 /**
@@ -106,7 +106,7 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "10px 0" }}>
         <div style={row}>
-          <span style={{ fontSize: 13.5 }}>No more than</span>
+          <span style={{ fontSize: 14.5 }}>No more than</span>
           <Label htmlFor="day-limit-max" srOnly>
             Bookings
           </Label>
@@ -118,7 +118,7 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
             onChange={(e) => setDraft({ ...draft, max: e.target.value })}
             style={{ width: 90 }}
           />
-          <span style={{ fontSize: 13.5 }}>
+          <span style={{ fontSize: 14.5 }}>
             bookings{draft.weekday != null ? ` on ${WEEKDAY_PLURAL[draft.weekday]}` : " on"}
           </span>
           {draft.weekday == null && (
@@ -135,11 +135,11 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
               />
             </>
           )}
-          <span style={{ fontSize: 13.5 }}>of:</span>
+          <span style={{ fontSize: 14.5 }}>of:</span>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px" }} role="group" aria-label={vocab.services}>
           {therapies.map((t) => (
-            <label key={t.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
+            <label key={t.id} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)" }}>
               <input type="checkbox" checked={draft.therapyIds.includes(t.id)} onChange={() => toggle(t.id)} />
               {t.name}
             </label>
@@ -161,7 +161,7 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
     if (draft?.id === l.id) return <div key={l.id}>{editor()}</div>;
     return (
       <div key={l.id} style={{ ...row, justifyContent: "space-between", padding: "4px 0" }}>
-        <span style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{limitSentence(l, names(l.therapyIds), dateLabel(l.date))}</span>
+        <span style={{ fontSize: 14.5, color: "var(--text-primary)" }}>{limitSentence(l, names(l.therapyIds), dateLabel(l.date))}</span>
         <span style={row}>
           <Button size="sm" variant="ghost" onClick={() => edit(l)} disabled={saving}>
             Edit
@@ -192,7 +192,7 @@ export function DayLimitsCard({ limits: initial, therapies }: Props) {
             return (
               <div key={dow} style={{ padding: "10px 0", borderBottom: "1px solid var(--hairline)" }}>
                 <div style={{ ...row, justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>{label}</span>
+                  <span style={{ color: "var(--text-primary)", fontSize: 15, fontWeight: 500 }}>{label}</span>
                   {!adding && (
                     <Button
                       size="sm"

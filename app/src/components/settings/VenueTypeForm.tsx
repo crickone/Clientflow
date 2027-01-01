@@ -67,7 +67,7 @@ export function VenueTypeForm({ current }: { current: VenueType }) {
               <div
                 style={{
                   fontFamily: "var(--font-heading), sans-serif",
-                  fontSize: 16,
+                  fontSize: 17,
                   fontWeight: 600,
                   color: active ? "var(--accent-ink)" : "var(--text-primary)",
                 }}
@@ -76,7 +76,7 @@ export function VenueTypeForm({ current }: { current: VenueType }) {
               </div>
               <div
                 style={{
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   color: "var(--text-tertiary)",
                   marginTop: 6,
                   lineHeight: 1.45,

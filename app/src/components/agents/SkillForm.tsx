@@ -124,7 +124,7 @@ export function SkillForm({ initial, onDone }: { initial: SkillRow | null; onDon
               {importing ? "Fetching…" : "Fetch"}
             </Button>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 }}>
             Fills the fields below for you to read. Nothing is saved until you press
             Add skill, and nothing from the repo is ever run — only its SKILL.md is read.
           </div>
@@ -169,14 +169,14 @@ export function SkillForm({ initial, onDone }: { initial: SkillRow | null; onDon
               borderRadius: "var(--radius-sm)",
               padding: "10px 12px",
               color: "var(--text-primary)",
-              fontSize: 13,
+              fontSize: 14,
               fontFamily: "var(--font-mono), ui-monospace, monospace",
               lineHeight: 1.5,
             }}
           />
           <div
             style={{
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: tooLong ? "var(--danger)" : "var(--text-tertiary)",
               marginTop: 6,
             }}
@@ -197,7 +197,7 @@ export function SkillForm({ initial, onDone }: { initial: SkillRow | null; onDon
             <option value="always">Always — in every message this agent handles</option>
             <option value="onDemand">When needed — the agent fetches it for relevant work</option>
           </select>
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 }}>
             {loadMode === "always"
               ? "Right for standing rules — a writing style is no use if the agent has to decide it applies first. Costs its length on every message."
               : "Right for reference material — design guidelines, a brand book. Only its name and description are carried until a job needs it."}

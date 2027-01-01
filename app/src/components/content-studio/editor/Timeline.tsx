@@ -218,7 +218,7 @@ export function Timeline({
             <Trash2 size={13} /> Delete clip
           </button>
         )}
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--text-tertiary)" }}>
+        <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--text-tertiary)" }}>
           {fmt(playhead)} / {fmt(total)}
         </span>
       </div>
@@ -236,7 +236,7 @@ export function Timeline({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "flex-end",
-                fontSize: 9,
+                fontSize: 10,
                 textTransform: "uppercase",
                 letterSpacing: "0.06em",
                 color: "var(--text-tertiary)",
@@ -262,7 +262,7 @@ export function Timeline({
             style={{
               position: "relative",
               height: 16,
-              fontSize: 9,
+              fontSize: 10,
               color: "var(--text-tertiary)",
               cursor: "ew-resize",
               borderBottom: "1px solid var(--hairline)",
@@ -319,7 +319,7 @@ export function Timeline({
                   alignItems: "center",
                   paddingLeft: HANDLE + 2,
                   color: "#06263f",
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 700,
                 }}
                 title={`Clip ${i + 1} · source ${s.sourceStart.toFixed(1)}–${s.sourceEnd.toFixed(1)}s`}
@@ -368,7 +368,7 @@ export function Timeline({
                   alignItems: "center",
                   paddingLeft: HANDLE + 2,
                   color: "#3a2a06",
-                  fontSize: 10,
+                  fontSize: 11,
                   fontWeight: 700,
                 }}
                 title={asset?.originalName ?? "(missing)"}
@@ -417,7 +417,7 @@ export function Timeline({
                   alignItems: "center",
                   paddingInline: 4,
                   color: "#08331a",
-                  fontSize: 9,
+                  fontSize: 10,
                   whiteSpace: "nowrap",
                 }}
                 title={c.text}
@@ -441,7 +441,7 @@ export function Timeline({
               alignItems: "center",
               paddingInline: 8,
               color: "#2a0e45",
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 600,
             }}
           >
@@ -503,7 +503,7 @@ const toolBtn: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   borderRadius: 6,
   padding: "5px 10px",
-  fontSize: 12,
+  fontSize: 13,
   color: "var(--text-primary)",
   cursor: "pointer",
   fontFamily: "inherit",

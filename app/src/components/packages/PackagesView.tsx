@@ -209,7 +209,7 @@ export function PackagesView({
       <div>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
           <h3 style={sectionTitle}>Packages</h3>
-          <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-tertiary)" }}>{catalog.length}</span>
+          <span style={{ marginLeft: 10, fontSize: 13, color: "var(--text-tertiary)" }}>{catalog.length}</span>
           <Button style={{ marginLeft: "auto" }} onClick={openCreate}>
             <Plus size={15} />
             Create package
@@ -228,14 +228,14 @@ export function PackagesView({
               <Reveal key={m.id}>
                 <button onClick={() => { setEditing(m); setSheetOpen(true); }} style={{ ...card, width: "100%", height: "100%" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                    <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{m.name}</div>
-                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>{euros(m.priceCents)}</div>
+                    <div style={{ fontSize: 16, fontWeight: 500, color: "var(--text-primary)" }}>{m.name}</div>
+                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19 }}>{euros(m.priceCents)}</div>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 6, fontSize: 12.5 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 6, fontSize: 13.5 }}>
                     <span style={{ color: "var(--text-tertiary)" }}>{m.category || "—"}</span>
                     <span style={{ color: "var(--text-secondary)" }}>{sessionsLabel(m)}</span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>{durationLabel(m)}</div>
+                  <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 4 }}>{durationLabel(m)}</div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
                     {m.singlePurchase && <Badge tone="neutral">Single purchase</Badge>}
                     {m.autoRenewal && <Badge tone="info">Auto-renewal</Badge>}
@@ -249,7 +249,7 @@ export function PackagesView({
                     ) : (
                       <Badge tone="neutral">Not for sale</Badge>
                     )}
-                    <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{plural(m.activePayments, "active")}</span>
+                    <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{plural(m.activePayments, "active")}</span>
                   </div>
                   <ChevronRight size={16} style={{ position: "absolute", right: 12, bottom: 12, color: "var(--text-tertiary)" }} />
                 </button>
@@ -263,21 +263,21 @@ export function PackagesView({
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
           <h3 style={sectionTitle}>Purchased packages</h3>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length}</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{filtered.length}</span>
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <div style={{ width: 200 }}>
               <Input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search..."
-                style={{ padding: "8px 12px", fontSize: 13 }}
+                style={{ padding: "8px 12px", fontSize: 14 }}
               />
             </div>
             <div style={{ width: 150 }}>
               <SelectField
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                style={{ height: 38, fontSize: 13 }}
+                style={{ height: 38, fontSize: 14 }}
               >
                 {STATUS_FILTERS.map((s) => (
                   <option key={s.key} value={s.key}>{s.label}</option>
@@ -288,7 +288,7 @@ export function PackagesView({
               <SelectField
                 value={pace}
                 onChange={(e) => setPace(e.target.value)}
-                style={{ height: 38, fontSize: 13 }}
+                style={{ height: 38, fontSize: 14 }}
               >
                 {PACE_FILTERS.map((s) => (
                   <option key={s.key} value={s.key}>{s.label}</option>
@@ -315,7 +315,7 @@ export function PackagesView({
                 <div style={{ textAlign: "right" }}>Usage</div>
               </div>
               {filtered.length === 0 && (
-                <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 13 }}>
+                <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14 }}>
                   No purchased packages.
                 </div>
               )}
@@ -336,7 +336,7 @@ export function PackagesView({
                   <div><StatusBadge status={r.status} /></div>
                   <div style={cellMuted}>{fmtDate(r.startDate)}</div>
                   <div style={cellMuted}>{fmtDate(r.endDate)}</div>
-                  <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 12.5 }}>
+                  <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 13.5 }}>
                     {r.unlimitedSessions ? "Unlimited" : `${r.sessionsUsed} / ${r.sessionsTotal}`}
                   </div>
                   <div style={{ textAlign: "right" }}><PaceBadge pace={r.pace} /></div>
@@ -622,7 +622,7 @@ function PackageSheet({
               <div style={indentedBlock}>
                 <Label>Eligible memberships</Label>
                 {memberships.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                  <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                     No active membership plans exist yet. Any active membership holder will qualify once plans are created.
                   </div>
                 ) : (
@@ -656,7 +656,7 @@ function PackageSheet({
                           >
                             <Check size={12} />
                           </span>
-                          <span style={{ fontSize: 13, color: "var(--text-primary)" }}>{m.name}</span>
+                          <span style={{ fontSize: 14, color: "var(--text-primary)" }}>{m.name}</span>
                         </button>
                       );
                     })}
@@ -935,7 +935,7 @@ function AssignDialog({
             {selectedClient ? (
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
                 <Avatar initials={initials(selectedClient.name)} size={26} />
-                <span style={{ fontSize: 13 }}>{selectedClient.name}</span>
+                <span style={{ fontSize: 14 }}>{selectedClient.name}</span>
                 <button
                   onClick={() => setClientId("")}
                   style={{ marginLeft: "auto", background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer", padding: "4px 8px" }}
@@ -955,10 +955,10 @@ function AssignDialog({
                         style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 12px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}
                       >
                         <Avatar initials={initials(c.name)} size={24} />
-                        <span style={{ fontSize: 13 }}>{c.name}</span>
+                        <span style={{ fontSize: 14 }}>{c.name}</span>
                       </button>
                     ))}
-                    {matches.length === 0 && <div style={{ padding: "10px 12px", fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>}
+                    {matches.length === 0 && <div style={{ padding: "10px 12px", fontSize: 14, color: "var(--text-tertiary)" }}>No matches.</div>}
                   </div>
                 )}
               </>
@@ -1017,11 +1017,11 @@ function PackageDetailSheet({
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
               <Avatar initials={initials(d.clientName)} size={40} />
               <div style={{ minWidth: 0 }}>
-                <Link href={`/clients/${d.clientId}`} className="mdir-name" style={{ fontSize: 15 }}>
+                <Link href={`/clients/${d.clientId}`} className="mdir-name" style={{ fontSize: 16 }}>
                   {d.clientName}
                 </Link>
                 {d.clientEmail && (
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 5 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 5 }}>
                     <Mail size={12} />
                     {d.clientEmail}
                   </div>
@@ -1032,8 +1032,8 @@ function PackageDetailSheet({
 
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-              <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{d.packageName}</div>
-              <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>{euros(d.priceCents)}</div>
+              <div style={{ fontSize: 16, fontWeight: 500, color: "var(--text-primary)" }}>{d.packageName}</div>
+              <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19 }}>{euros(d.priceCents)}</div>
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
               <StatusBadge status={d.status} />
@@ -1046,11 +1046,11 @@ function PackageDetailSheet({
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 16, display: "flex", justifyContent: "space-between", gap: 12 }}>
             <div>
               <div style={detailLabel}>Start</div>
-              <div style={{ fontSize: 13, marginTop: 3 }}>{fmtDate(d.startDate)}</div>
+              <div style={{ fontSize: 14, marginTop: 3 }}>{fmtDate(d.startDate)}</div>
             </div>
             <div style={{ textAlign: "right" }}>
               <div style={detailLabel}>Expires</div>
-              <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <div style={{ fontSize: 14, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <Calendar size={13} /> {fmtDate(d.endDate)}
               </div>
             </div>
@@ -1072,10 +1072,10 @@ function PackageDetailSheet({
               )}
             </div>
             {d.unlimitedSessions ? (
-              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 8 }}>Unlimited — {d.sessionsUsed} used.</div>
+              <div style={{ fontSize: 14, color: "var(--text-secondary)", marginTop: 8 }}>Unlimited — {d.sessionsUsed} used.</div>
             ) : (
               <>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)", margin: "8px 0" }}>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)", margin: "8px 0" }}>
                   {d.sessionsUsed} / {d.sessionsTotal} used · {remaining} remaining
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -1171,8 +1171,8 @@ function Toggle({
       }}
     >
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{label}</div>
-        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
+        <div style={{ fontSize: 14.5, color: "var(--text-primary)" }}>{label}</div>
+        {hint && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
       </div>
       <span
         style={{
@@ -1221,7 +1221,7 @@ function PaceBadge({ pace }: { pace: Pace }) {
     na: null,
   };
   const m = map[pace];
-  if (!m) return <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>—</span>;
+  if (!m) return <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>—</span>;
   return <Badge tone={m.tone}>{m.label}</Badge>;
 }
 
@@ -1233,20 +1233,20 @@ function initials(name: string) {
 const sectionTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: "var(--font-heading), sans-serif",
-  fontSize: 16,
+  fontSize: 17,
   textTransform: "uppercase",
   letterSpacing: "0.02em",
 };
 const detailH: React.CSSProperties = {
   margin: 0,
-  fontSize: 12,
+  fontSize: 13,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-secondary)",
   fontFamily: "var(--font-mono), monospace",
 };
 const detailLabel: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -1258,7 +1258,7 @@ const formSection: React.CSSProperties = {
   gap: 14,
 };
 const formSectionHeading: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   textTransform: "uppercase",
   letterSpacing: "0.08em",
   color: "var(--text-tertiary)",
@@ -1274,7 +1274,7 @@ const indentedBlock: React.CSSProperties = {
   border: "1px solid var(--hairline)",
 };
 const hintText: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: 12.5,
   color: "var(--text-tertiary)",
   marginTop: 6,
   lineHeight: 1.45,
@@ -1288,7 +1288,7 @@ const segmentedBtn: React.CSSProperties = {
   padding: "9px 12px",
   borderRadius: "var(--radius)",
   border: "1px solid var(--hairline)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 500,
   cursor: "pointer",
   transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
@@ -1320,17 +1320,17 @@ const row: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
   fontFamily: "var(--font-mono), monospace",
 };
-const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };
+const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 13.5 };
 const clip: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 const roundBtn: React.CSSProperties = {
   width: 28,
@@ -1351,7 +1351,7 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   background: "var(--field-bg)",
   color: "var(--text-primary)",
-  fontSize: 13.5,
+  fontSize: 14.5,
   width: "100%",
   appearance: "none",
   WebkitAppearance: "none",

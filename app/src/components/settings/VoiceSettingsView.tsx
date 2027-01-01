@@ -85,7 +85,7 @@ const selectStyle: React.CSSProperties = {
   borderRadius: "var(--radius)",
   padding: "10px 14px",
   color: "var(--text-primary)",
-  fontSize: 14,
+  fontSize: 15,
   outline: "none",
   fontFamily: "inherit",
 };
@@ -179,8 +179,8 @@ export function VoiceSettingsView({
       {/* Call flow */}
       <Card style={{ padding: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Outbound call flow</div>
-          <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5, maxWidth: 520 }}>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>Outbound call flow</div>
+          <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5, maxWidth: 520 }}>
             When the agent phones a new lead, the calling hours window, and retry cadence if nobody answers.
           </p>
         </div>
@@ -213,7 +213,7 @@ export function VoiceSettingsView({
             sub={`${eur(money.pricePerMinuteCents)}/min after the allowance`}
           />
         </div>
-        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "12px 0 0", lineHeight: 1.5 }}>
+        <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "12px 0 0", lineHeight: 1.5 }}>
           Calls shorter than 20 seconds are never charged. Longer calls round up to the minute. When the cap is
           reached, outbound calling stops and inbound calls forward to your reception number.
         </p>
@@ -271,7 +271,7 @@ export function VoiceSettingsView({
               onChange={(e) => setDraft({ ...draft, fromNumber: e.target.value })}
               placeholder="+353 1 555 0100"
             />
-            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "5px 0 0" }}>
+            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "5px 0 0" }}>
               Calls go out from this number, and incoming calls to it route straight to your clinic.
             </p>
           </div>
@@ -283,14 +283,14 @@ export function VoiceSettingsView({
               onChange={(e) => setDraft({ ...draft, transferNumber: e.target.value })}
               placeholder="+353 87 000 0000"
             />
-            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "5px 0 0" }}>
+            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "5px 0 0" }}>
               Used when a caller asks for a human or if the voice add-on is paused/out of credit.
             </p>
           </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--hairline)" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: "var(--text-primary)", cursor: "pointer" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14.5, color: "var(--text-primary)", cursor: "pointer" }}>
             <input
               type="checkbox"
               checked={draft.inboundEnabled}
@@ -298,7 +298,7 @@ export function VoiceSettingsView({
             />
             <span>Answer incoming calls to this Twilio number with the AI receptionist</span>
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: "var(--text-primary)", cursor: "pointer" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14.5, color: "var(--text-primary)", cursor: "pointer" }}>
             <input
               type="checkbox"
               checked={draft.recordCalls}
@@ -323,12 +323,12 @@ export function VoiceSettingsView({
           }}
         >
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
               Twilio Inbound Voice Webhook (HTTP POST)
             </div>
             <div
               style={{
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-tertiary)",
                 fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
                 marginTop: 2,
@@ -361,7 +361,7 @@ export function VoiceSettingsView({
               <p style={quoteStyle}>{inboundFirstMessage}</p>
             </div>
           </div>
-          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
+          <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
             Opening lines are locked so callers are always informed upfront that they are speaking with an AI assistant.
           </p>
 
@@ -374,7 +374,7 @@ export function VoiceSettingsView({
               placeholder={defaultPersona}
               onChange={(e) => setDraft({ ...draft, persona: e.target.value })}
             />
-            <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
+            <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
               Changes autosave and take effect on the very next call. Your business profile, live service prices,
               calendar availability, and hard safety rules are injected automatically on every call.
             </p>
@@ -385,7 +385,7 @@ export function VoiceSettingsView({
       {/* Live Test Call */}
       <Card style={{ padding: 20 }}>
         <CardLabel>Test your AI voice agent</CardLabel>
-        <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: "6px 0 12px", lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: "6px 0 12px", lineHeight: 1.5 }}>
           Have Gemini call your own phone right now so you can test the voice, try interrupting mid-sentence, ask about
           live availability, or ask to be transferred to reception.
         </p>
@@ -416,7 +416,7 @@ export function VoiceSettingsView({
       <Card style={{ padding: 20 }}>
         <CardLabel>Recent calls</CardLabel>
         {recentCalls.length === 0 ? (
-          <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "8px 0 0" }}>
+          <p style={{ fontSize: 15, color: "var(--text-secondary)", margin: "8px 0 0" }}>
             No calls yet. Send yourself a test call above or open a lead and press Call.
           </p>
         ) : (
@@ -437,7 +437,7 @@ export function VoiceSettingsView({
                   <tr key={c.id}>
                     <Td>{formatDateTime(new Date(c.createdAt))}</Td>
                     <Td>
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13.5, color: "var(--text-secondary)" }}>
                         {c.direction === "inbound" ? <PhoneIncoming size={13} /> : <PhoneOutgoing size={13} />}
                         {c.direction === "inbound" ? "Inbound" : "Outbound"}
                       </span>
@@ -461,7 +461,7 @@ export function VoiceSettingsView({
                               : "Completed"}
                       </span>
                       {c.outcome && (
-                        <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, marginTop: 2 }}>{c.outcome}</div>
+                        <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, marginTop: 2 }}>{c.outcome}</div>
                       )}
                     </Td>
                     <Td>{mmss(c.durationSeconds)}</Td>
@@ -480,7 +480,7 @@ export function VoiceSettingsView({
 }
 
 const quoteStyle: React.CSSProperties = {
-  fontSize: 13.5,
+  fontSize: 14.5,
   color: "var(--text-secondary)",
   background: "var(--surface-2)",
   border: "1px solid var(--hairline)",
@@ -493,11 +493,11 @@ const quoteStyle: React.CSSProperties = {
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div>
-      <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-tertiary)" }}>
+      <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-tertiary)" }}>
         {label}
       </div>
-      <div style={{ fontSize: 20, fontWeight: 600, marginTop: 4 }}>{value}</div>
-      {sub && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{sub}</div>}
+      <div style={{ fontSize: 21, fontWeight: 600, marginTop: 4 }}>{value}</div>
+      {sub && <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 2 }}>{sub}</div>}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export function ExerciseSections({
           <div style={sectionLabel}>Total volume sets</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
             {volume.map((v) => (
-              <span key={v.group} style={{ fontSize: 12.5, padding: "4px 11px", borderRadius: 999, background: "rgba(34,197,94,0.12)", color: "#22c55e" }}>
+              <span key={v.group} style={{ fontSize: 13.5, padding: "4px 11px", borderRadius: 999, background: "rgba(34,197,94,0.12)", color: "#22c55e" }}>
                 {v.group} {v.sets}
               </span>
             ))}
@@ -90,9 +90,9 @@ export function ExerciseSections({
                     )}
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                       <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{ex.name}</span>
+                        <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{ex.name}</span>
                         {(ex.blockType === "cardio" || ex.blockType === "circuit") && (
-                          <span style={{ fontSize: 11, fontWeight: 500, padding: "2px 7px", borderRadius: 999, background: "var(--accent-soft)", color: "var(--accent-ink)" }}>
+                          <span style={{ fontSize: 12, fontWeight: 500, padding: "2px 7px", borderRadius: 999, background: "var(--accent-soft)", color: "var(--accent-ink)" }}>
                             {BLOCK_TYPE_LABEL[ex.blockType]}
                           </span>
                         )}
@@ -117,7 +117,7 @@ export function ExerciseSections({
                           {ex.restSeconds > 0 && <span style={stat}>Rest: {fmtRest(ex.restSeconds)}</span>}
                         </span>
                       )}
-                      {ex.notes && <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>{ex.notes}</span>}
+                      {ex.notes && <span style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>{ex.notes}</span>}
                     </span>
                   </div>
                   </div>
@@ -131,7 +131,7 @@ export function ExerciseSections({
       {instructions && (
         <div>
           <div style={sectionLabel}>Instructions</div>
-          <p style={{ margin: "8px 0 0", fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{instructions}</p>
+          <p style={{ margin: "8px 0 0", fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{instructions}</p>
         </div>
       )}
     </>
@@ -139,7 +139,7 @@ export function ExerciseSections({
 }
 
 const sectionLabel: React.CSSProperties = {
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 600,
   color: "var(--text-primary)",
 };
@@ -152,13 +152,13 @@ const exRow: React.CSSProperties = {
   borderRadius: "var(--radius)",
 };
 const groupTag: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: 12.5,
   fontWeight: 600,
   color: "var(--accent-ink)",
   paddingLeft: 4,
 };
 const stat: React.CSSProperties = {
-  fontSize: 13,
+  fontSize: 14,
   color: "var(--text-secondary)",
 };
 const thumbBtn: React.CSSProperties = {
@@ -192,7 +192,7 @@ const demoPill: React.CSSProperties = {
   border: "1px solid var(--hairline-strong)",
   background: "var(--surface-2)",
   color: "var(--accent-ink)",
-  fontSize: 11.5,
+  fontSize: 12.5,
   fontWeight: 500,
   cursor: "pointer",
 };

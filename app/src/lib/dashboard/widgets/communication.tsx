@@ -34,7 +34,7 @@ const inboundIn = (rows: MsgRow[], fromMs: number, toMs: number) =>
 
 const num = (n: number) => n.toLocaleString("en-IE");
 const Empty = ({ children }: { children: string }) => (
-  <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{children}</div>
+  <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{children}</div>
 );
 
 const PRIORITIES = ["high", "normal", "low"] as const;

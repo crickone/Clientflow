@@ -119,7 +119,7 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
             <Link key={k.label} href={k.href} style={{ textDecoration: "none", color: "inherit" }}>
               <Card interactive style={{ padding: "18px 20px", height: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>{k.label}</span>
+                  <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-secondary)" }}>{k.label}</span>
                   <span
                     style={{
                       width: 30,
@@ -138,11 +138,11 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
                 </div>
                 <div
                   className="tabular"
-                  style={{ fontSize: 30, fontWeight: 600, letterSpacing: "-0.03em", color: "var(--text-primary)", lineHeight: 1 }}
+                  style={{ fontSize: 31, fontWeight: 600, letterSpacing: "-0.03em", color: "var(--text-primary)", lineHeight: 1 }}
                 >
                   {k.value}
                 </div>
-                <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: "auto" }}>{k.detail}</div>
+                <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: "auto" }}>{k.detail}</div>
               </Card>
             </Link>
           );
@@ -156,13 +156,13 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
           <div style={gaaSectionHeadStyle}>
             <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
               <Trophy size={16} style={{ color: "var(--accent-ink)" }} />
-              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
                 Upcoming matches & pitch training
               </h2>
             </div>
             <Link
               href="/fixtures"
-              style={{ fontSize: 13, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+              style={{ fontSize: 14, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
             >
               All fixtures
               <ArrowUpRight size={14} />
@@ -203,17 +203,17 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
                       <StatusPill tone={ev.kind === "match" ? "info" : "success"}>
                         {ev.kind === "match" ? `Match · ${ev.homeAway}` : "Pitch training"}
                       </StatusPill>
-                      <span style={{ fontSize: 12.5, color: "var(--text-secondary)", fontWeight: 500 }}>
+                      <span style={{ fontSize: 13.5, color: "var(--text-secondary)", fontWeight: 500 }}>
                         {ev.squadName}
                       </span>
                     </div>
                     <Link
                       href={`/fixtures/${ev.id}`}
-                      style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none", display: "block" }}
+                      style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none", display: "block" }}
                     >
                       {ev.title}
                     </Link>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 4 }}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                         <Calendar size={12.5} />
                         {ev.date}
@@ -233,7 +233,7 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div style={{ display: "flex", gap: 8, fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
+                    <div style={{ display: "flex", gap: 8, fontSize: 13.5, fontVariantNumeric: "tabular-nums" }}>
                       <span style={{ color: "var(--success)", fontWeight: 600 }}>{ev.rsvpCounts.in} in</span>
                       <span style={{ color: "var(--danger)" }}>{ev.rsvpCounts.out} out</span>
                     </div>
@@ -255,13 +255,13 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
           <div style={gaaSectionHeadStyle}>
             <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
               <Shield size={16} style={{ color: "var(--accent-ink)" }} />
-              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
                 Squads & panels
               </h2>
             </div>
             <Link
               href="/squads"
-              style={{ fontSize: 13, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
+              style={{ fontSize: 14, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}
             >
               Manage squads
               <ArrowUpRight size={14} />
@@ -307,8 +307,8 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
                       size={38}
                     />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{s.name}</div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                      <div style={{ fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)" }}>{s.name}</div>
+                      <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                         {GAA_CODE_LABEL[s.code]}
                         {s.ageGroup ? ` · ${s.ageGroup}` : ""}
                         {s.season ? ` · ${s.season}` : ""}
@@ -354,8 +354,8 @@ export function GaaClubDashboard({ clubName }: { clubName: string }) {
                   <Icon size={16} />
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>{item.label}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{item.sub}</div>
+                  <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{item.label}</div>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{item.sub}</div>
                 </div>
               </Card>
             </Link>

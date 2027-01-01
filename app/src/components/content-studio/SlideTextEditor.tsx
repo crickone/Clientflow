@@ -239,7 +239,7 @@ export function SlideTextEditor({
             display: "inline-flex",
             alignItems: "center",
             gap: 6,
-            fontSize: 11.5,
+            fontSize: 12.5,
             padding: "5px 9px",
             borderRadius: 999,
             background: "rgba(10,10,10,0.66)",
@@ -303,7 +303,7 @@ export function SlideTextEditor({
                 borderRadius: "var(--radius-sm)",
                 padding: "10px 12px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
                 lineHeight: 1.4,
               }}
@@ -336,7 +336,7 @@ export function SlideTextEditor({
                 <X size={13} />
                 Cancel
               </button>
-              <span style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginLeft: "auto" }}>
+              <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginLeft: "auto" }}>
                 Enter to save · Shift+Enter for a new line
               </span>
             </div>

@@ -65,7 +65,7 @@ export function MealsView({ meals, foods }: { meals: MealRow[]; foods: FoodRow[]
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {meals.length} meal{meals.length === 1 ? "" : "s"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
@@ -104,8 +104,8 @@ export function MealsView({ meals, foods }: { meals: MealRow[]; foods: FoodRow[]
                     onClick={() => openEdit(m.id)}
                     style={{ textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, minWidth: 0 }}
                   >
-                    <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{m.name}</div>
-                    {m.category && <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{m.category}</div>}
+                    <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{m.name}</div>
+                    {m.category && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{m.category}</div>}
                   </button>
                   <Cell v={m.itemCount} />
                   <Cell v={m.totals.protein} suffix="g" />
@@ -279,7 +279,7 @@ function MealSheet({
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title={editingId ? "Edit meal" : "Create meal"} width={560}>
         {loading ? (
-          <div style={{ padding: 30, textAlign: "center", color: "var(--text-tertiary)", fontSize: 13 }}>Loading…</div>
+          <div style={{ padding: 30, textAlign: "center", color: "var(--text-tertiary)", fontSize: 14 }}>Loading…</div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
@@ -314,14 +314,14 @@ function MealSheet({
                 <div style={dropdown}>
                   {foodMatches.map((f) => (
                     <button key={f.id} onClick={() => addFood(f)} style={dropItem}>
-                      <span style={{ fontSize: 13, color: "var(--text-primary)" }}>{f.name}</span>
-                      <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                      <span style={{ fontSize: 14, color: "var(--text-primary)" }}>{f.name}</span>
+                      <span style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                         {r(f.calories)} kcal / {r(f.servingSize)}{f.servingUnit}
                       </span>
                     </button>
                   ))}
                   {foodMatches.length === 0 && (
-                    <div style={{ padding: 10, fontSize: 12.5, color: "var(--text-tertiary)" }}>No matches.</div>
+                    <div style={{ padding: 10, fontSize: 13.5, color: "var(--text-tertiary)" }}>No matches.</div>
                   )}
                 </div>
               )}
@@ -330,7 +330,7 @@ function MealSheet({
             {/* items */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {items.length === 0 && (
-                <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
+                <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
                   No foods added yet.
                 </div>
               )}
@@ -343,7 +343,7 @@ function MealSheet({
                       {custom ? (
                         <Input value={it.name} onChange={(e) => patch(it.key, { name: e.target.value })} placeholder="Food name" style={{ height: 32 }} />
                       ) : (
-                        <span style={{ flex: 1, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{it.name}</span>
+                        <span style={{ flex: 1, fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>{it.name}</span>
                       )}
                       <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                         <input
@@ -355,7 +355,7 @@ function MealSheet({
                           style={qtyInput}
                           aria-label="Quantity"
                         />
-                        <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>× {it.unit ?? "serving"}</span>
+                        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>× {it.unit ?? "serving"}</span>
                       </div>
                       <button onClick={() => removeItem(it.key)} aria-label="Remove" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
                         <X size={14} />
@@ -369,7 +369,7 @@ function MealSheet({
                         <MiniNum label="Kcal" value={it.base.calories} onChange={(v) => patchBase(it.key, { calories: v })} />
                       </div>
                     ) : (
-                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+                      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
                         {r(t.calories)} kcal · {r(t.protein)}P {r(t.carbs)}C {r(t.fat)}F
                       </div>
                     )}
@@ -424,7 +424,7 @@ function MiniNum({ label, value, onChange }: { label: string; value: number; onC
         style={{ ...qtyInput, width: "100%", textAlign: "left", paddingLeft: 8, paddingRight: 34 }}
         aria-label={label}
       />
-      <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 10.5, color: "var(--text-tertiary)" }}>{label}</span>
+      <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 11.5, color: "var(--text-tertiary)" }}>{label}</span>
     </div>
   );
 }
@@ -432,18 +432,18 @@ function MiniNum({ label, value, onChange }: { label: string; value: number; onC
 function Total({ label, v, unit }: { label: string; v: number; unit?: string }) {
   return (
     <div style={{ flex: 1, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-2)", padding: "8px 10px", textAlign: "center" }}>
-      <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 17, color: "var(--text-primary)" }}>
+      <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18, color: "var(--text-primary)" }}>
         {r(v)}
-        {unit && <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{unit}</span>}
+        {unit && <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{unit}</span>}
       </div>
-      <div style={{ fontSize: 9.5, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{label}</div>
+      <div style={{ fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{label}</div>
     </div>
   );
 }
 
 function Cell({ v, suffix }: { v: number; suffix?: string }) {
   return (
-    <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 12.5, color: "var(--text-secondary)" }}>
+    <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 13.5, color: "var(--text-secondary)" }}>
       {Math.round(v)}
       {suffix ?? ""}
     </div>
@@ -457,11 +457,11 @@ const row: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -514,6 +514,6 @@ const qtyInput: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-2)",
   color: "var(--text-primary)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontFamily: "var(--font-mono), monospace",
 };

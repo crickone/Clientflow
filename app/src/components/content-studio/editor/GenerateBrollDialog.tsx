@@ -203,7 +203,7 @@ export function GenerateBrollDialog({
             border: "1px dashed var(--hairline-strong)",
             borderRadius: 4,
             padding: "4px 9px",
-            fontSize: 10,
+            fontSize: 11,
             color: "var(--text-secondary)",
             cursor: "pointer",
           }}
@@ -218,7 +218,7 @@ export function GenerateBrollDialog({
             <h2
               style={{
                 margin: 0,
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: 600,
                 letterSpacing: "-0.01em",
               }}
@@ -228,7 +228,7 @@ export function GenerateBrollDialog({
             <p
               style={{
                 margin: "6px 0 0",
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
               }}
             >
@@ -291,13 +291,13 @@ export function GenerateBrollDialog({
                     textAlign: "left",
                   }}
                 >
-                  <span style={{ display: "block", fontSize: 12.5, fontWeight: 600 }}>
+                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>
                     {tab.label}
                   </span>
                   <span
                     style={{
                       display: "block",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: "var(--text-tertiary)",
                     }}
                   >
@@ -353,7 +353,7 @@ export function GenerateBrollDialog({
                               border: "1px solid var(--hairline)",
                               background: "var(--surface-1)",
                               color: "var(--text-secondary)",
-                              fontSize: 10,
+                              fontSize: 11,
                               cursor: "pointer",
                               fontFamily: "inherit",
                             }}
@@ -392,7 +392,7 @@ export function GenerateBrollDialog({
                           flexShrink: 0,
                           display: "grid",
                           placeItems: "center",
-                          fontSize: 10,
+                          fontSize: 11,
                           color: "var(--text-tertiary)",
                         }}
                       >
@@ -410,7 +410,7 @@ export function GenerateBrollDialog({
                       <div style={{ minWidth: 0 }}>
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: 600,
                             color: "var(--text-primary)",
                           }}
@@ -419,7 +419,7 @@ export function GenerateBrollDialog({
                         </div>
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: 12,
                             color: "var(--text-tertiary)",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -447,7 +447,7 @@ export function GenerateBrollDialog({
                 : `Photos${picked.length > 0 ? ` · ${picked.length} selected` : ""}`}
             </Label>
             {loading ? (
-              <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: 12 }}>
+              <div style={{ fontSize: 14, color: "var(--text-tertiary)", padding: 12 }}>
                 Loading your photos…
               </div>
             ) : photos.length === 0 ? (
@@ -457,7 +457,7 @@ export function GenerateBrollDialog({
                   borderRadius: "var(--radius)",
                   padding: 20,
                   textAlign: "center",
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-tertiary)",
                 }}
               >
@@ -524,7 +524,7 @@ export function GenerateBrollDialog({
                             left: 5,
                             padding: "2px 6px",
                             borderRadius: 4,
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: 600,
                             background: "rgba(12,13,16,0.86)",
                             color: "#fff",
@@ -539,7 +539,7 @@ export function GenerateBrollDialog({
                 })}
               </div>
             )}
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 6 }}>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 6 }}>
               {mode === "transition"
                 ? "Pick two real photos to generate one continuous transition clip."
                 : `Up to ${MAX_PICKS} at a time.`}
@@ -584,7 +584,7 @@ export function GenerateBrollDialog({
                     background: motion === m.key ? "var(--surface-2)" : "var(--bg)",
                     color: "var(--text-primary)",
                     cursor: "pointer",
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     fontFamily: "inherit",
                     textAlign: "left",
                   }}
@@ -593,7 +593,7 @@ export function GenerateBrollDialog({
                   <span
                     style={{
                       display: "block",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: "var(--text-tertiary)",
                     }}
                   >
@@ -631,7 +631,7 @@ export function GenerateBrollDialog({
                       background: duration === d ? "var(--surface-2)" : "var(--bg)",
                       color: "var(--text-primary)",
                       cursor: "pointer",
-                      fontSize: 13,
+                      fontSize: 14,
                       fontFamily: "inherit",
                     }}
                   >
@@ -654,7 +654,7 @@ export function GenerateBrollDialog({
                   background: generateAudio ? "var(--surface-2)" : "var(--bg)",
                   cursor: providers.falKling26 ? "pointer" : "not-allowed",
                   opacity: providers.falKling26 ? 1 : 0.55,
-                  fontSize: 12,
+                  fontSize: 13,
                 }}
               >
                 <input
@@ -679,7 +679,7 @@ export function GenerateBrollDialog({
                   <span
                     style={{
                       display: "block",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: "var(--text-tertiary)",
                       marginTop: 2,
                     }}
@@ -709,14 +709,14 @@ export function GenerateBrollDialog({
           </div>
 
           {falMissing && (
-            <div style={{ fontSize: 12, color: "var(--danger)" }}>
+            <div style={{ fontSize: 13, color: "var(--danger)" }}>
               Two-photo transitions and native AI audio require fal.ai (FAL_KEY
               isn&rsquo;t configured).
             </div>
           )}
 
           {error && (
-            <div style={{ fontSize: 13, color: "var(--danger)" }}>{error}</div>
+            <div style={{ fontSize: 14, color: "var(--danger)" }}>{error}</div>
           )}
 
           <div
@@ -728,7 +728,7 @@ export function GenerateBrollDialog({
               flexWrap: "wrap",
             }}
           >
-            <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+            <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
               {clipCount === 0
                 ? mode === "transition"
                   ? "Pick both a start photo and an end photo"

@@ -123,7 +123,7 @@ export function ImagePicker({
             borderBottom: "1px solid var(--hairline)",
           }}
         >
-          <span style={{ fontWeight: 600, fontSize: 15 }}>{title}</span>
+          <span style={{ fontWeight: 600, fontSize: 16 }}>{title}</span>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input
               ref={fileRef}
@@ -155,12 +155,12 @@ export function ImagePicker({
 
         <div style={{ padding: 16, overflowY: "auto" }}>
           {error && (
-            <div style={{ color: "#f87171", fontSize: 13, marginBottom: 12 }}>
+            <div style={{ color: "#f87171", fontSize: 14, marginBottom: 12 }}>
               {error}
             </div>
           )}
           {loading ? (
-            <p style={{ color: "var(--text-tertiary)", fontSize: 14 }}>Loading…</p>
+            <p style={{ color: "var(--text-tertiary)", fontSize: 15 }}>Loading…</p>
           ) : assets.length === 0 ? (
             <div
               style={{
@@ -173,7 +173,7 @@ export function ImagePicker({
               }}
             >
               <ImagePlus size={28} />
-              <p style={{ fontSize: 14 }}>
+              <p style={{ fontSize: 15 }}>
                 No images yet — upload one to get started.
               </p>
             </div>

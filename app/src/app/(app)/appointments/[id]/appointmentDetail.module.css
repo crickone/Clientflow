@@ -37,7 +37,7 @@
 
 .title {
   margin: 0;
-  font-size: 24px;
+  font-size: 25px;
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -59,7 +59,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: 14.5px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -130,7 +130,7 @@
 }
 
 .depositTitle {
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -138,7 +138,7 @@
 
 .depositSub {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -162,7 +162,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   font-weight: 600;
@@ -170,14 +170,14 @@
 }
 
 .medicalBody {
-  font-size: 13.5px;
+  font-size: 14.5px;
   line-height: 1.55;
   color: var(--text-primary);
   white-space: pre-wrap;
 }
 
 .subtleLink {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   text-decoration: none;
   display: inline-flex;
@@ -200,7 +200,7 @@
 }
 
 .sectionTitle {
-  font-size: 11.5px;
+  font-size: 12.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -219,7 +219,7 @@
   gap: 12px;
   padding: 9px 0;
   border-bottom: 1px solid var(--hairline);
-  font-size: 13.5px;
+  font-size: 14.5px;
 }
 
 .kvRow:first-child {
@@ -233,7 +233,7 @@
 
 .kvKey {
   color: var(--text-tertiary);
-  font-size: 12.5px;
+  font-size: 13.5px;
   flex-shrink: 0;
 }
 
@@ -267,7 +267,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13.5px;
+  font-size: 14.5px;
 }
 
 .paymentLeft {
@@ -278,7 +278,7 @@
 }
 
 .paymentMeta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
@@ -295,7 +295,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
 }
 
@@ -307,7 +307,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
@@ -327,7 +327,7 @@
   background: var(--surface-2);
   border: 1px solid var(--hairline-strong);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -341,7 +341,7 @@
 }
 
 .clientName {
-  font-size: 14.5px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--text-primary);
   text-decoration: none;
@@ -356,7 +356,7 @@
 }
 
 .clientSub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-tertiary);
 }
 
@@ -370,7 +370,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-secondary);
   text-decoration: none;
   padding: 5px 8px;
@@ -405,7 +405,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   border: 1px solid var(--hairline);
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .packageName {
@@ -419,7 +419,7 @@
 
 .packageLeft {
   font-family: var(--font-mono), ui-monospace, monospace;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -441,7 +441,7 @@
   border-bottom: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   text-decoration: none;
-  font-size: 13px;
+  font-size: 14px;
   transition: background-color 0.14s var(--ease);
 }
 
@@ -467,7 +467,7 @@
 
 .visitTime {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .visitService {

@@ -89,7 +89,7 @@ export const COMPETITORS_WIDGETS = {
     },
     render: (d: { data: Record<string, string | number>[]; names: string[]; selfName: string | null }) =>
       d.data.length === 0 ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No rating history yet. Ratings are captured weekly.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No rating history yet. Ratings are captured weekly.</div>
       ) : (
         <SeriesChart
           data={d.data}

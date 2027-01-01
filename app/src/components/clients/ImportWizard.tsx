@@ -197,10 +197,10 @@ export function ImportWizard({
             style={dropzone}
           >
             <FileUp size={28} color="var(--accent)" />
-            <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>
+            <div style={{ fontSize: 16, color: "var(--text-primary)", fontWeight: 500 }}>
               {parsingFile ? "Reading spreadsheet…" : "Drop a CSV or Excel file here, or click to choose"}
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
               Supports .csv, .xls, and .xlsx exports from Mindbody, Glofox, LegitFit, TeamUp, or Facebook lead forms. Extra columns can be saved automatically as custom fields.
             </div>
             <input
@@ -225,7 +225,7 @@ export function ImportWizard({
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
             {MEMBER_FIELDS.map((field) => (
               <div key={field} style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 12, alignItems: "center" }}>
-                <label htmlFor={`map-${field}`} style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+                <label htmlFor={`map-${field}`} style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
                   {FIELD_LABELS[field]}
                 </label>
                 <select
@@ -247,7 +247,7 @@ export function ImportWizard({
 
           {customFields.length > 0 && (
             <div style={{ borderTop: "1px solid var(--hairline)", marginTop: 16, paddingTop: 14 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 Extra columns → Custom fields
               </div>
               <p style={{ ...hint, marginTop: 2, marginBottom: 10 }}>
@@ -283,7 +283,7 @@ export function ImportWizard({
                       style={{
                         ...select,
                         padding: "6px 10px",
-                        fontSize: 13,
+                        fontSize: 14,
                       }}
                     />
                     <label
@@ -291,7 +291,7 @@ export function ImportWizard({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 6,
-                        fontSize: 12,
+                        fontSize: 13,
                         color: cf.sensitive ? "var(--text-primary)" : "var(--text-tertiary)",
                         whiteSpace: "nowrap",
                       }}
@@ -348,7 +348,7 @@ export function ImportWizard({
           </p>
 
           {hasPlans && (
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", margin: "2px 0 6px" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)", margin: "2px 0 6px" }}>
               <input type="checkbox" checked={createMemberships} onChange={(e) => setCreateMemberships(e.target.checked)} />
               Link members to a membership plan when the plan name matches
             </label>
@@ -408,7 +408,7 @@ export function ImportWizard({
           </div>
 
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 14, marginTop: 6 }}>
-            <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>Invite them to the member app</div>
+            <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>Invite them to the member app</div>
             <p style={hint}>
               Email every {membersLabel.replace(/s$/, "")} with an address and no login yet a link to set their password.
               {!emailReady && " Connect Gmail or Resend in Settings → Email first."}
@@ -426,7 +426,7 @@ export function ImportWizard({
           </div>
 
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 14, marginTop: 14 }}>
-            <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 6 }}>
               <Star size={14} /> Recover your Google Reviews (Migration Sprint)
             </div>
             <p style={hint}>

@@ -72,7 +72,7 @@ export function TherapyBulkBar({
           onChange={() => onSelect(allTicked ? [] : items.map((t) => t.id))}
           aria-label="Select all"
         />
-        <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Select all</span>
+        <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>Select all</span>
       </label>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -92,7 +92,7 @@ export function TherapyBulkBar({
       </DropdownMenu>
       {selected.size > 0 && (
         <>
-          <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>{selected.size} selected</span>
+          <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>{selected.size} selected</span>
           <Button size="sm" onClick={() => setOpen(true)}>
             <Pencil size={14} />
             Edit selected
@@ -259,7 +259,7 @@ function BulkForm({
           </div>
         )}
       </div>
-      {lastLine && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{lastLine}</div>}
+      {lastLine && <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>{lastLine}</div>}
       <div>
         <Label htmlFor="bulkStaffing">Who it needs</Label>
         <select
@@ -316,7 +316,7 @@ function BulkForm({
         aria-labelledby="bulk-summary-title"
         style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--hairline)", paddingTop: 14 }}
       >
-        <div id="bulk-summary-title" style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+        <div id="bulk-summary-title" style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
           Changes
         </div>
         {nothingPicked ? (
@@ -328,7 +328,7 @@ function BulkForm({
         ) : (
           plan?.ok &&
           plan.value.lines.map((line) => (
-            <div key={line} style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <div key={line} style={{ fontSize: 14, color: "var(--text-secondary)" }}>
               {line}
             </div>
           ))

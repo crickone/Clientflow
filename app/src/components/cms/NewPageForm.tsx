@@ -54,7 +54,7 @@ export function NewPageForm({
               border: "1px solid var(--hairline)",
               background: "var(--surface-1)",
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
             }}
           >
             {templates.map((t) => (

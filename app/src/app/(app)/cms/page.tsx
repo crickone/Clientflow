@@ -98,10 +98,10 @@ export default async function CmsSitesPage(
                   <Globe size={20} strokeWidth={1.5} />
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 15 }}>
+                  <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 16 }}>
                     {s.name}
                   </div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>
                     /{s.slug}
                   </div>
                 </div>
@@ -120,7 +120,7 @@ export default async function CmsSitesPage(
                   alignItems: "center",
                 }}
               >
-                <Link href={`/cms/${s.slug}/studio`} style={{ fontSize: 13, color: "var(--accent)" }}>
+                <Link href={`/cms/${s.slug}/studio`} style={{ fontSize: 14, color: "var(--accent)" }}>
                   Manage →
                 </Link>
                 <a
@@ -128,7 +128,7 @@ export default async function CmsSitesPage(
                   target="_blank"
                   rel="noreferrer"
                   style={{
-                    fontSize: 13,
+                    fontSize: 14,
                     color: "var(--text-tertiary)",
                     display: "inline-flex",
                     alignItems: "center",

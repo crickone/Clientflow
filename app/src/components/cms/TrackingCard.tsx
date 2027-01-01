@@ -79,7 +79,7 @@ export function TrackingCard({
       <label
         style={{
           display: "block",
-          fontSize: 12.5,
+          fontSize: 13.5,
           color: "var(--text-secondary)",
           marginBottom: 6,
         }}
@@ -96,17 +96,17 @@ export function TrackingCard({
         aria-label={label}
         style={{ width: "100%", fontVariantNumeric: "tabular-nums" }}
       />
-      <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>{hint}</p>
+      <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-tertiary)" }}>{hint}</p>
     </div>
   );
 
   return (
     <Card style={{ padding: 20, marginTop: 20 }}>
-      <h2 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, margin: "0 0 4px" }}>
+      <h2 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, margin: "0 0 4px" }}>
         <Activity size={16} strokeWidth={1.8} />
         Tracking
       </h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--text-secondary)", maxWidth: "70ch" }}>
+      <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--text-secondary)", maxWidth: "70ch" }}>
         These fire on every public page of this website, including the blog, and never inside the
         editor. Put them in place <strong>before</strong> you point the client&rsquo;s domain here —
         that is the day their old site stops reporting conversions. Leave either empty to run
@@ -213,15 +213,15 @@ function ConversionsApi({
 
   return (
     <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid var(--hairline)" }}>
-      <h3 style={{ fontSize: 14, margin: "0 0 4px" }}>Server-side events (Meta Conversions API)</h3>
-      <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-secondary)", maxWidth: "70ch" }}>
+      <h3 style={{ fontSize: 15, margin: "0 0 4px" }}>Server-side events (Meta Conversions API)</h3>
+      <p style={{ margin: "0 0 14px", fontSize: 14, color: "var(--text-secondary)", maxWidth: "70ch" }}>
         Sends leads, sign-ups and purchases to Meta from our server as well as the browser, so ad blockers and phone
         privacy settings stop losing them. Only for visitors who accepted cookies. Facebook lead-ads leads that book or
         buy are reported too, so lead ads learn which leads become customers.
       </p>
       <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
         <div style={{ minWidth: 260, flex: "2 1 320px" }}>
-          <label style={{ display: "block", fontSize: 12.5, color: "var(--text-secondary)", marginBottom: 6 }}>
+          <label style={{ display: "block", fontSize: 13.5, color: "var(--text-secondary)", marginBottom: 6 }}>
             Conversions API token
             {tokenSaved && <span style={{ color: "var(--text-tertiary)", marginLeft: 8 }}>· saved</span>}
           </label>
@@ -234,23 +234,23 @@ function ConversionsApi({
             aria-label="Conversions API token"
             style={{ width: "100%" }}
           />
-          <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-tertiary)" }}>
             Meta Events Manager, the Pixel, Settings, Conversions API, Generate access token. Without one, the business&apos;s Facebook connection is used.
           </p>
         </div>
         <div style={{ minWidth: 180, flex: "1 1 200px" }}>
-          <label style={{ display: "block", fontSize: 12.5, color: "var(--text-secondary)", marginBottom: 6 }}>Test event code</label>
+          <label style={{ display: "block", fontSize: 13.5, color: "var(--text-secondary)", marginBottom: 6 }}>Test event code</label>
           <Input value={test} onChange={(e) => setTest(e.target.value)} placeholder="TEST12345" aria-label="Test event code" style={{ width: "100%" }} />
-          <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-tertiary)" }}>
             From Events Manager&apos;s Test events tab. Remove it once events show there.
           </p>
         </div>
       </div>
-      <p role="status" style={{ margin: "14px 0 0", fontSize: 13, color: statusBad ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>
+      <p role="status" style={{ margin: "14px 0 0", fontSize: 14, color: statusBad ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>
         {statusLine}
       </p>
       {checkLine && (
-        <p style={{ margin: "6px 0 0", fontSize: 13, color: check?.message ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>{checkLine}</p>
+        <p style={{ margin: "6px 0 0", fontSize: 14, color: check?.message ? "var(--warning)" : "var(--text-secondary)", lineHeight: 1.5 }}>{checkLine}</p>
       )}
       <div style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap" }}>
         <Button onClick={() => save(false)} disabled={pending || !dirty}>

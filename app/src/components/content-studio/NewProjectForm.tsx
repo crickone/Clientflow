@@ -231,7 +231,7 @@ export function NewProjectForm() {
                     aspectRatio === r ? "var(--surface-2)" : "var(--bg)",
                   color: "var(--text-primary)",
                   cursor: "pointer",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontFamily: "inherit",
                 }}
               >
@@ -268,7 +268,7 @@ export function NewProjectForm() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <span
             style={{
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: 500,
               color: "var(--text-secondary)",
               letterSpacing: "-0.005em",
@@ -289,7 +289,7 @@ export function NewProjectForm() {
                 border: showMainLibrary ? "1px solid var(--accent)" : "1px solid var(--hairline)",
                 background: showMainLibrary ? "var(--surface-2)" : "transparent",
                 color: "var(--text-secondary)",
-                fontSize: 12,
+                fontSize: 13,
                 fontFamily: "inherit",
                 cursor: "pointer",
               }}
@@ -314,10 +314,10 @@ export function NewProjectForm() {
             }}
           >
             <div style={{ display: "grid", gap: 3, minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>
                 {libraryMain.label}
               </div>
-              <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                 From studio library
                 {libraryMain.durationSeconds ? ` · ${libraryMain.durationSeconds.toFixed(1)}s` : ""}
                 {` · ${formatClipSize(libraryMain.sizeBytes)}`}
@@ -431,17 +431,17 @@ export function NewProjectForm() {
               flexWrap: "wrap",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
               <Library size={14} style={{ color: "var(--text-secondary)" }} />
               <span>Choose B-roll from studio library</span>
               {pickedLibrary.size > 0 ? (
-                <span style={{ fontSize: 11.5, color: "var(--accent-ink)" }}>
+                <span style={{ fontSize: 12.5, color: "var(--accent-ink)" }}>
                   ({pickedLibrary.size} selected)
                 </span>
               ) : library.length > 0 && broll.length === 0 && autoPickLibraryBroll ? (
                 <span
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     padding: "2px 7px",
                     borderRadius: 999,
                     background: "var(--surface-2)",
@@ -464,7 +464,7 @@ export function NewProjectForm() {
                       background: "none",
                       border: "none",
                       padding: 0,
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       color: "var(--text-secondary)",
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -485,7 +485,7 @@ export function NewProjectForm() {
                       background: "none",
                       border: "none",
                       padding: 0,
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       color: "var(--text-tertiary)",
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -522,7 +522,7 @@ export function NewProjectForm() {
                 value={libraryQuery}
                 onChange={(e) => setLibraryQuery(e.target.value)}
                 placeholder="Search studio library clips..."
-                style={{ paddingLeft: 30, fontSize: 12.5 }}
+                style={{ paddingLeft: 30, fontSize: 13.5 }}
               />
             </div>
           )}
@@ -533,7 +533,7 @@ export function NewProjectForm() {
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-tertiary)",
                 padding: "8px 0",
               }}
@@ -542,7 +542,7 @@ export function NewProjectForm() {
               Loading studio media library...
             </div>
           ) : library.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
               No video clips in this studio&rsquo;s Media Library yet. Upload reusable B-roll clips in{" "}
               <Link href="/content-studio/library" style={{ color: "var(--accent-ink)" }}>
                 Content Studio &rarr; Library
@@ -550,7 +550,7 @@ export function NewProjectForm() {
               to pick them here with one click.
             </div>
           ) : filteredLibrary.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
               No library clips match &ldquo;{libraryQuery}&rdquo;.
             </div>
           ) : (
@@ -589,7 +589,7 @@ export function NewProjectForm() {
                 justifyContent: "space-between",
                 gap: 12,
                 flexWrap: "wrap",
-                fontSize: 11.5,
+                fontSize: 12.5,
                 color: "var(--text-tertiary)",
               }}
             >
@@ -628,7 +628,7 @@ export function NewProjectForm() {
             background: "var(--surface-1)",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-secondary)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: "var(--text-secondary)" }}>
             <span>{uploadStatus.label}</span>
             <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}>
               {Math.round(uploadStatus.fraction * 100)}%
@@ -655,7 +655,7 @@ export function NewProjectForm() {
       )}
 
       {error && (
-        <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>
+        <div style={{ color: "#dc2626", fontSize: 14 }}>{error}</div>
       )}
 
       <div
@@ -667,7 +667,7 @@ export function NewProjectForm() {
           paddingTop: 8,
         }}
       >
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           Total upload: {(totalSize / (1024 * 1024)).toFixed(1)} MB
           {libraryMain && <> · 1 library main clip</>}
           {pickedLibrary.size > 0 ? (
@@ -778,7 +778,7 @@ function FilePicker({
             e.target.value = "";
           }}
         />
-        <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+        <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
           {dragging
             ? `Drop to add ${multiple ? "these clips" : "this clip"}`
             : files.length === 0
@@ -794,7 +794,7 @@ function FilePicker({
         </div>
         <div
           style={{
-            fontSize: 11,
+            fontSize: 12,
             color: rejected ? "var(--danger)" : "var(--text-tertiary)",
             marginTop: 6,
             letterSpacing: "0.04em",

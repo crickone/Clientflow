@@ -334,8 +334,8 @@ export function ProjectDetail({
         }}
       >
         <Loader2 size={22} className="spin" style={{ color: "var(--text-secondary)" }} />
-        <div style={{ fontSize: 15, fontWeight: 600 }}>Video assembled</div>
-        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 16, fontWeight: 600 }}>Video assembled</div>
+        <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
           Opening your editor…
         </div>
       </div>
@@ -373,7 +373,7 @@ export function ProjectDetail({
             <div>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 500,
                   letterSpacing: "0.12em",
                   textTransform: "uppercase",
@@ -419,7 +419,7 @@ export function ProjectDetail({
               )}
             </div>
           </div>
-          <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
+          <div style={{ color: "var(--text-secondary)", fontSize: 15 }}>
             {status.hint}
           </div>
           {project.error && (
@@ -431,7 +431,7 @@ export function ProjectDetail({
                 background: "rgba(220,38,38,0.06)",
                 border: "1px solid rgba(220,38,38,0.25)",
                 color: "#b91c1c",
-                fontSize: 13,
+                fontSize: 14,
                 display: "flex",
                 gap: 8,
               }}
@@ -449,7 +449,7 @@ export function ProjectDetail({
                 background: "rgba(220,38,38,0.06)",
                 border: "1px solid rgba(220,38,38,0.25)",
                 color: "#b91c1c",
-                fontSize: 13,
+                fontSize: 14,
               }}
             >
               {editError}
@@ -534,12 +534,12 @@ export function ProjectDetail({
                   borderRadius: "var(--radius)",
                   border: "1px solid var(--hairline)",
                   background: "var(--surface-1)",
-                  fontSize: 13,
+                  fontSize: 14,
                 }}
               >
                 <span
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 500,
                     letterSpacing: "0.12em",
                     textTransform: "uppercase",
@@ -575,7 +575,7 @@ export function ProjectDetail({
                     border: "1px solid var(--hairline)",
                     borderRadius: "var(--radius)",
                     padding: "4px 10px",
-                    fontSize: 12,
+                    fontSize: 13,
                     color:
                       (a.rotation ?? 0) === 0
                         ? "var(--text-secondary)"
@@ -771,7 +771,7 @@ function WritingVideo({
           alignItems: "center",
           gap: 9,
           width: "100%",
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-secondary)",
         }}
       >
@@ -782,7 +782,7 @@ function WritingVideo({
             style={{
               marginLeft: "auto",
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: "var(--text-tertiary)",
               fontVariantNumeric: "tabular-nums",
             }}
@@ -795,7 +795,7 @@ function WritingVideo({
       <div
         style={{
           width: "100%",
-          fontSize: 12,
+          fontSize: 13,
           color: "var(--text-tertiary)",
           lineHeight: 1.45,
         }}
@@ -851,10 +851,10 @@ function ToggleRow({
         {icon}
       </span>
       <div style={{ display: "grid", gap: 2, minWidth: 0 }}>
-        <span style={{ color: "var(--text-primary)", fontSize: 13, fontWeight: 500 }}>
+        <span style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>
           {label}
         </span>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
           {hint}
         </span>
       </div>
@@ -900,7 +900,7 @@ function Section({
       >
         <div
           style={{
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 500,
             color: "var(--text-tertiary)",
             letterSpacing: "0.12em",

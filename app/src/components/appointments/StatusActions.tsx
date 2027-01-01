@@ -310,7 +310,7 @@ function CompleteForm({
                   cursor: "pointer",
                   background: selected ? "var(--accent-soft)" : "transparent",
                   color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: selected ? 700 : 500,
                   transition: "background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease)",
                 }}
@@ -357,7 +357,7 @@ function CompleteForm({
               borderRadius: "var(--radius)",
               padding: "10px 14px",
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
               fontFamily: "inherit",
             }}
             defaultValue={linkedPackageId != null ? String(linkedPackageId) : ""}
@@ -372,7 +372,7 @@ function CompleteForm({
             ))}
           </select>
           {linkedPackageId != null && (
-            <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--text-tertiary)" }}>
+            <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-tertiary)" }}>
               Booked with this {vocab.plan.toLowerCase()} — 1 session credit will be marked used when you log this session.
             </p>
           )}

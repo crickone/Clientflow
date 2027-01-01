@@ -700,7 +700,7 @@ export function LibraryManager({
         border: "1px solid var(--hairline)",
         background: filter === key ? "var(--surface-2)" : "transparent",
         color: filter === key ? "var(--text-primary)" : "var(--text-secondary)",
-        fontSize: 12.5,
+        fontSize: 13.5,
         cursor: "pointer",
         fontFamily: "inherit",
       }}
@@ -754,7 +754,7 @@ export function LibraryManager({
                   ? "var(--surface-2)"
                   : "transparent",
               color: isActive ? "var(--text-primary)" : "var(--text-secondary)",
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             <button
@@ -795,7 +795,7 @@ export function LibraryManager({
                 cursor: "pointer",
                 textAlign: "left",
                 fontFamily: "inherit",
-                fontSize: 13,
+                fontSize: 14,
               }}
             >
               {isActive ? (
@@ -818,7 +818,7 @@ export function LibraryManager({
               </span>
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   fontFamily: "var(--font-mono), ui-monospace, monospace",
                 }}
@@ -931,7 +931,7 @@ export function LibraryManager({
               border: "none",
               background: scope === "all" ? "var(--surface-2)" : "transparent",
               color: scope === "all" ? "var(--text-primary)" : "var(--text-secondary)",
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: scope === "all" ? 500 : 400,
               cursor: "pointer",
               textAlign: "left",
@@ -942,7 +942,7 @@ export function LibraryManager({
             <span style={{ flex: 1 }}>All media</span>
             <span
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--text-tertiary)",
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
               }}
@@ -984,7 +984,7 @@ export function LibraryManager({
                   ? "var(--surface-2)"
                   : "transparent",
               color: scope === "unfiled" ? "var(--text-primary)" : "var(--text-secondary)",
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: scope === "unfiled" ? 500 : 400,
               cursor: "pointer",
               textAlign: "left",
@@ -995,7 +995,7 @@ export function LibraryManager({
             <span style={{ flex: 1 }}>Unfiled</span>
             <span
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--text-tertiary)",
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
               }}
@@ -1016,7 +1016,7 @@ export function LibraryManager({
           >
             <span
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
@@ -1035,7 +1035,7 @@ export function LibraryManager({
                 border: "none",
                 background: "transparent",
                 color: "var(--accent-ink)",
-                fontSize: 11.5,
+                fontSize: 12.5,
                 cursor: "pointer",
                 padding: "2px 4px",
                 fontFamily: "inherit",
@@ -1047,7 +1047,7 @@ export function LibraryManager({
           </div>
 
           {folders.length === 0 ? (
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)", padding: "6px 6px", lineHeight: 1.45 }}>
+            <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: "6px 6px", lineHeight: 1.45 }}>
               No folders yet. Create folders to group B-roll, photos, and ads.
             </div>
           ) : (
@@ -1057,7 +1057,7 @@ export function LibraryManager({
           )}
 
           {folders.length > 0 && (
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)", padding: "4px 6px 0", lineHeight: 1.4 }}>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", padding: "4px 6px 0", lineHeight: 1.4 }}>
               Tip: drag any file onto a folder to move it, or select multiple files to move in bulk.
             </div>
           )}
@@ -1081,7 +1081,7 @@ export function LibraryManager({
               background: "var(--surface-1)",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 14 }}>
               <button
                 type="button"
                 onClick={() => {
@@ -1095,7 +1095,7 @@ export function LibraryManager({
                   padding: 0,
                   cursor: "pointer",
                   fontFamily: "inherit",
-                  fontSize: 13,
+                  fontSize: 14,
                 }}
               >
                 Library
@@ -1117,7 +1117,7 @@ export function LibraryManager({
                       padding: 0,
                       cursor: "pointer",
                       fontFamily: "inherit",
-                      fontSize: 13,
+                      fontSize: 14,
                     }}
                   >
                     {crumb.name}
@@ -1180,7 +1180,7 @@ export function LibraryManager({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={activeFolder ? `Search in ${activeFolder.name}...` : "Search library..."}
-                style={{ padding: "6px 10px 6px 30px", fontSize: 13 }}
+                style={{ padding: "6px 10px 6px 30px", fontSize: 14 }}
               />
             </div>
           )}
@@ -1224,7 +1224,7 @@ export function LibraryManager({
               background: "var(--surface-2)",
             }}
           >
-            <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>
+            <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>
               {selectedIds.size} selected
             </span>
             <button
@@ -1234,7 +1234,7 @@ export function LibraryManager({
                 border: "none",
                 background: "transparent",
                 color: "var(--text-secondary)",
-                fontSize: 12,
+                fontSize: 13,
                 cursor: "pointer",
                 padding: 0,
                 fontFamily: "inherit",
@@ -1249,7 +1249,7 @@ export function LibraryManager({
                 border: "none",
                 background: "transparent",
                 color: "var(--text-tertiary)",
-                fontSize: 12,
+                fontSize: 13,
                 cursor: "pointer",
                 padding: 0,
                 display: "inline-flex",
@@ -1273,7 +1273,7 @@ export function LibraryManager({
                   border: "1px solid var(--hairline-strong)",
                   borderRadius: 8,
                   padding: "6px 10px",
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   fontFamily: "inherit",
                 }}
               >
@@ -1318,7 +1318,7 @@ export function LibraryManager({
           <div style={{ display: "grid", gap: 8 }}>
             <div
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 letterSpacing: "0.06em",
                 textTransform: "uppercase",
@@ -1376,7 +1376,7 @@ export function LibraryManager({
                       <div
                         title={folder.name}
                         style={{
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: 500,
                           color: "var(--text-primary)",
                           overflow: "hidden",
@@ -1386,7 +1386,7 @@ export function LibraryManager({
                       >
                         {folder.name}
                       </div>
-                      <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                      <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                         {count} item{count === 1 ? "" : "s"}
                       </div>
                     </div>
@@ -1420,7 +1420,7 @@ export function LibraryManager({
                     ? "Everything is filed into folders"
                     : "Nothing here yet"}
             </div>
-            <div style={{ fontSize: 13, marginTop: 4 }}>
+            <div style={{ fontSize: 14, marginTop: 4 }}>
               {query.trim()
                 ? "Try another search term or switch folder."
                 : "Upload images, videos, or documents here, or drag files into this folder."}
@@ -1486,7 +1486,7 @@ export function LibraryManager({
                         <span
                           style={{
                             fontFamily: "var(--font-mono), ui-monospace, monospace",
-                            fontSize: 12,
+                            fontSize: 13,
                             letterSpacing: ".06em",
                             textTransform: "uppercase",
                           }}
@@ -1518,7 +1518,7 @@ export function LibraryManager({
                         borderRadius: 6,
                         background: "rgba(0,0,0,.6)",
                         color: "#fff",
-                        fontSize: 10.5,
+                        fontSize: 11.5,
                         textTransform: "uppercase",
                         letterSpacing: ".06em",
                       }}
@@ -1545,7 +1545,7 @@ export function LibraryManager({
                           borderRadius: 999,
                           background: "rgba(180,50,40,0.86)",
                           color: "#fff",
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: 600,
                           letterSpacing: ".04em",
                         }}
@@ -1588,7 +1588,7 @@ export function LibraryManager({
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          fontSize: 12,
+                          fontSize: 13,
                           color: "var(--text-primary)",
                           whiteSpace: "nowrap",
                           overflow: "hidden",
@@ -1683,7 +1683,7 @@ export function LibraryManager({
                           border: "none",
                           background: "transparent",
                           padding: 0,
-                          fontSize: 11,
+                          fontSize: 12,
                           color: "var(--text-tertiary)",
                           cursor: "pointer",
                           textAlign: "left",
@@ -1755,7 +1755,7 @@ export function LibraryManager({
         >
           <form onSubmit={saveEditAsset} style={{ display: "grid", gap: 14 }}>
             <div style={{ display: "grid", gap: 6 }}>
-              <label style={{ fontSize: 12, fontWeight: 500, color: "var(--text-secondary)" }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>
                 Display label
               </label>
               <Input
@@ -1767,7 +1767,7 @@ export function LibraryManager({
             </div>
 
             <div style={{ display: "grid", gap: 6 }}>
-              <label style={{ fontSize: 12, fontWeight: 500, color: "var(--text-secondary)" }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>
                 Folder
               </label>
               <select
@@ -1780,7 +1780,7 @@ export function LibraryManager({
                   border: "1px solid var(--field-border)",
                   borderRadius: "var(--radius-field)",
                   padding: "11px 14px",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontFamily: "inherit",
                 }}
               >
@@ -1799,7 +1799,7 @@ export function LibraryManager({
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                   cursor: "pointer",
                   userSelect: "none",

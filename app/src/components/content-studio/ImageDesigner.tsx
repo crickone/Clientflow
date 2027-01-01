@@ -249,7 +249,7 @@ function HeadingSizeControl({
           border: "none",
           background: "transparent",
           color: value === 1 ? "var(--text-tertiary)" : "var(--text-primary)",
-          fontSize: 11,
+          fontSize: 12,
           fontVariantNumeric: "tabular-nums",
           cursor: value === 1 ? "default" : "pointer",
           fontFamily: "inherit",
@@ -1549,7 +1549,7 @@ export function ImageDesigner({
             display: "flex",
             alignItems: "center",
             gap: 10,
-            fontSize: 13,
+            fontSize: 14,
             padding: "10px 12px",
             border: "1px solid var(--hairline)",
             background: "var(--surface-2)",
@@ -1568,7 +1568,7 @@ export function ImageDesigner({
         <div
           style={{
             color: "#dc2626",
-            fontSize: 13,
+            fontSize: 14,
             padding: "8px 12px",
             border: "1px solid #dc2626",
             background: "rgba(220,38,38,0.06)",
@@ -1583,7 +1583,7 @@ export function ImageDesigner({
         <div
           style={{
             color: "#dc2626",
-            fontSize: 13,
+            fontSize: 14,
             padding: "8px 12px",
             border: "1px solid #dc2626",
             background: "rgba(220,38,38,0.06)",
@@ -1657,7 +1657,7 @@ export function ImageDesigner({
               <div
                 style={{
                   fontFamily: "var(--font-heading), sans-serif",
-                  fontSize: 18,
+                  fontSize: 19,
                   color: "var(--text-primary)",
                   textTransform: "uppercase",
                 }}
@@ -1666,7 +1666,7 @@ export function ImageDesigner({
               </div>
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                   maxWidth: 320,
                   margin: "0 auto",
@@ -1804,7 +1804,7 @@ export function ImageDesigner({
                         borderRadius: "var(--radius)",
                         background: "rgba(0,0,0,0.55)",
                         color: "#fff",
-                        fontSize: 13,
+                        fontSize: 14,
                       }}
                     >
                       <Loader2 size={16} className="spin" />
@@ -1820,7 +1820,7 @@ export function ImageDesigner({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 6,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: 600,
                         letterSpacing: "0.04em",
                         padding: "4px 10px",
@@ -1870,7 +1870,7 @@ export function ImageDesigner({
           <div
             style={{
               textAlign: "center",
-              fontSize: 12,
+              fontSize: 13,
               color: "var(--text-secondary)",
               letterSpacing: "0.06em",
               textTransform: "uppercase",
@@ -2012,7 +2012,7 @@ export function ImageDesigner({
           {surface && (
             <div
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--text-tertiary)",
                 textAlign: "center",
                 letterSpacing: "0.04em",
@@ -2071,7 +2071,7 @@ export function ImageDesigner({
                       color: active
                         ? "var(--text-primary)"
                         : "var(--text-secondary)",
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: 500,
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -2084,7 +2084,7 @@ export function ImageDesigner({
             </div>
             <div
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--text-tertiary)",
                 marginBottom: 10,
                 letterSpacing: "0.02em",
@@ -2135,7 +2135,7 @@ export function ImageDesigner({
               <div key={group.label} style={{ marginBottom: 14 }}>
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 600,
                     letterSpacing: "0.08em",
                     textTransform: "uppercase",
@@ -2180,7 +2180,7 @@ export function ImageDesigner({
                           background: active ? "var(--surface-2)" : "var(--bg)",
                           cursor: "pointer",
                           fontFamily: "inherit",
-                          fontSize: 12,
+                          fontSize: 13,
                           fontWeight: active ? 600 : 500,
                           lineHeight: 1.25,
                           color: "var(--text-primary)",
@@ -2207,7 +2207,7 @@ export function ImageDesigner({
               <div style={{ marginTop: 4 }}>
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: 600,
                     letterSpacing: "0.08em",
                     textTransform: "uppercase",
@@ -2231,7 +2231,7 @@ export function ImageDesigner({
                         border: "1px solid var(--hairline)",
                         background: "var(--bg)",
                         color: "var(--text-secondary)",
-                        fontSize: 12,
+                        fontSize: 13,
                         cursor: "pointer",
                         fontFamily: "inherit",
                       }}
@@ -2287,7 +2287,7 @@ export function ImageDesigner({
                 <div>
                   <span
                     style={{
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: 600,
                       letterSpacing: "0.08em",
                       textTransform: "uppercase",
@@ -2298,7 +2298,7 @@ export function ImageDesigner({
                   </span>
                   <span
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       color: "var(--text-tertiary)",
                       marginLeft: 8,
                     }}
@@ -2349,14 +2349,14 @@ export function ImageDesigner({
                 spellCheck
                 style={{
                   minHeight: 160,
-                  fontSize: 13,
+                  fontSize: 14,
                   lineHeight: 1.55,
                   fontFamily: "inherit",
                 }}
               />
               <div
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   letterSpacing: "0.02em",
                 }}
@@ -2410,7 +2410,7 @@ export function ImageDesigner({
             >
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   letterSpacing: "0.04em",
                 }}
@@ -2481,7 +2481,7 @@ export function ImageDesigner({
                   borderRadius: "var(--radius)",
                   padding: "10px 14px",
                   color: "var(--text-primary)",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontFamily: "inherit",
                   cursor: "pointer",
                 }}
@@ -2516,7 +2516,7 @@ export function ImageDesigner({
                   borderRadius: "var(--radius)",
                   padding: "10px 14px",
                   color: "var(--text-primary)",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontFamily: "inherit",
                   cursor: "pointer",
                 }}
@@ -2582,7 +2582,7 @@ export function ImageDesigner({
                           background: active ? "var(--surface-2)" : "var(--bg)",
                           color: "var(--text-primary)",
                           cursor: "pointer",
-                          fontSize: 13,
+                          fontSize: 14,
                           fontFamily: "inherit",
                           textTransform: "capitalize",
                         }}
@@ -2619,7 +2619,7 @@ export function ImageDesigner({
                     display: "flex",
                     alignItems: "center",
                     gap: 10,
-                    fontSize: 12,
+                    fontSize: 13,
                     padding: "6px 0 2px",
                   }}
                 >
@@ -2804,7 +2804,7 @@ function WritingDesign({ stage }: { stage?: string | null }) {
           alignItems: "center",
           gap: 9,
           width: "100%",
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-secondary)",
         }}
       >
@@ -2815,7 +2815,7 @@ function WritingDesign({ stage }: { stage?: string | null }) {
             style={{
               marginLeft: "auto",
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: "var(--text-tertiary)",
               // Steady digits: proportional numerals make the clock jitter as
               // it counts, which reads as the page redrawing.
@@ -2859,7 +2859,7 @@ function SaveStatus({
   return (
     <span
       style={{
-        fontSize: 12,
+        fontSize: 13,
         color,
         letterSpacing: "0.04em",
         minWidth: 60,
@@ -2968,17 +2968,17 @@ function AiImagePanel({
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
           AI background
         </span>
-        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>≈ €0.04 / image</span>
+        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>≈ €0.04 / image</span>
       </div>
       <Textarea
         rows={3}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         placeholder="Describe the scene — leave as-is to reuse the last prompt"
-        style={{ fontSize: 12 }}
+        style={{ fontSize: 13 }}
       />
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <Button type="button" size="sm" onClick={generate} disabled={busy || generating}>
@@ -2990,13 +2990,13 @@ function AiImagePanel({
               : "Generate"}
         </Button>
         {generating && (
-          <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+          <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
             Generating in the background…
           </span>
         )}
       </div>
       {(error || failed) && (
-        <div style={{ fontSize: 12, color: "var(--danger, #dc2626)" }}>
+        <div style={{ fontSize: 13, color: "var(--danger, #dc2626)" }}>
           {error ?? slide.imageError ?? "Image generation failed."}{" "}
           <button
             type="button"
@@ -3065,7 +3065,7 @@ function DesignNotice({ violations }: { violations: string[] }) {
         border: "1px solid var(--hairline)",
         background: "var(--surface-1)",
         color: "var(--text-secondary)",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.5,
       }}
     >
@@ -3161,7 +3161,7 @@ function DirectionTemplates({
     <div style={{ marginBottom: 14 }}>
       <div
         style={{
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: 600,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
@@ -3174,7 +3174,7 @@ function DirectionTemplates({
       {!designed && (
         <div
           style={{
-            fontSize: 11.5,
+            fontSize: 12.5,
             color: "var(--text-tertiary)",
             lineHeight: 1.5,
             marginBottom: 9,
@@ -3213,7 +3213,7 @@ function DirectionTemplates({
           >
             <span
               style={{
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 500,
                 color: "var(--text-primary)",
                 display: "flex",
@@ -3226,7 +3226,7 @@ function DirectionTemplates({
             </span>
             <span
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 color: "var(--text-tertiary)",
                 letterSpacing: "0.02em",
                 display: "-webkit-box",
@@ -3241,7 +3241,7 @@ function DirectionTemplates({
         ))}
       </div>
       {error && (
-        <div style={{ marginTop: 8, fontSize: 12.5, color: "var(--danger)" }}>{error}</div>
+        <div style={{ marginTop: 8, fontSize: 13.5, color: "var(--danger)" }}>{error}</div>
       )}
     </div>
   );
@@ -3623,13 +3623,13 @@ function RedesignSlideButton({
           </div>
 
           {scene && (
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
               {hasPhotoSlot ? "This slide asked for:" : "Suggested photo for this slide:"} {scene}
             </div>
           )}
 
           {error && (
-            <div style={{ fontSize: 13, color: "var(--danger)" }}>{error}</div>
+            <div style={{ fontSize: 14, color: "var(--danger)" }}>{error}</div>
           )}
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -3666,7 +3666,7 @@ function RedesignSlideButton({
                 alignItems: "center",
                 gap: 8,
                 flexWrap: "wrap",
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-tertiary)",
               }}
             >

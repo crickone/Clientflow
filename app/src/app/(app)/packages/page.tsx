@@ -92,7 +92,7 @@ export default async function PackagesPage(props: Props) {
               style={{
                 padding: "6px 16px",
                 borderRadius: "var(--radius)",
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 500,
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
                 background: active ? "var(--bg)" : "transparent",
@@ -165,7 +165,7 @@ export default async function PackagesPage(props: Props) {
                     "—"
                   )}
                 </div>
-                <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+                <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>
                   {p.packageName}
                 </div>
                 <div
@@ -190,7 +190,7 @@ export default async function PackagesPage(props: Props) {
                     display: "flex",
                     justifyContent: "space-between",
                     color: "var(--text-tertiary)",
-                    fontSize: 12,
+                    fontSize: 13,
                   }}
                 >
                   <span>
@@ -201,7 +201,7 @@ export default async function PackagesPage(props: Props) {
                 <div
                   style={{
                     color: "var(--text-tertiary)",
-                    fontSize: 11,
+                    fontSize: 12,
                     marginTop: 8,
                   }}
                 >

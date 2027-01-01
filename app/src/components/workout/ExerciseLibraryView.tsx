@@ -379,7 +379,7 @@ export function ExerciseLibraryView({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: dockOpen ? 104 : 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {exercises.length} exercise{exercises.length === 1 ? "" : "s"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -435,8 +435,8 @@ export function ExerciseLibraryView({
             <Reveal key={cat}>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                  <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{cat}</h3>
-                  <span style={{ fontSize: 11, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{items.length}</span>
+                  <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{cat}</h3>
+                  <span style={{ fontSize: 12, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{items.length}</span>
                 </div>
                 <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
                   <div style={{ overflowX: "auto" }}>
@@ -467,15 +467,15 @@ export function ExerciseLibraryView({
                                   <Play size={11} fill="currentColor" />
                                 </span>
                               )}
-                              <span style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{e.name}</span>
+                              <span style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{e.name}</span>
                             </button>
-                            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{e.equipment || "—"}</div>
+                            <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{e.equipment || "—"}</div>
                             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                               {e.muscleGroups.length === 0 ? (
-                                <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>—</span>
+                                <span style={{ color: "var(--text-tertiary)", fontSize: 13.5 }}>—</span>
                               ) : (
                                 e.muscleGroups.slice(0, 4).map((m) => (
-                                  <span key={m} style={{ fontSize: 10.5, padding: "2px 8px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+                                  <span key={m} style={{ fontSize: 11.5, padding: "2px 8px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
                                     {m}
                                   </span>
                                 ))
@@ -563,16 +563,16 @@ export function ExerciseLibraryView({
             >
               {activeWorkout ? (
                 activeWorkout.exerciseIds.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
+                  <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
                     No exercises yet — tap + beside any exercise above.
                   </div>
                 ) : (
                   activeWorkout.exerciseIds.map((exId, idx) => {
                     const ex = exerciseById.get(exId);
                     return (
-                      <div key={exId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 13 }}>
+                      <div key={exId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 14 }}>
                         <span style={{ color: "var(--text-primary)" }}>
-                          <span style={{ color: "var(--text-tertiary)", marginRight: 8, fontFamily: "var(--font-mono), monospace", fontSize: 11 }}>{idx + 1}.</span>
+                          <span style={{ color: "var(--text-tertiary)", marginRight: 8, fontFamily: "var(--font-mono), monospace", fontSize: 12 }}>{idx + 1}.</span>
                           {ex?.name ?? `Exercise #${exId}`}
                         </span>
                         {ex && (
@@ -590,18 +590,18 @@ export function ExerciseLibraryView({
                   })
                 )
               ) : draftQueue.length === 0 ? (
-                <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
+                <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", padding: "4px 0" }}>
                   No exercises added yet — tap + beside any exercise above.
                 </div>
               ) : (
                 draftQueue.map((item, idx) => (
-                  <div key={item.exerciseId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 13 }}>
+                  <div key={item.exerciseId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 14 }}>
                     <span style={{ color: "var(--text-primary)" }}>
-                      <span style={{ color: "var(--text-tertiary)", marginRight: 8, fontFamily: "var(--font-mono), monospace", fontSize: 11 }}>{idx + 1}.</span>
+                      <span style={{ color: "var(--text-tertiary)", marginRight: 8, fontFamily: "var(--font-mono), monospace", fontSize: 12 }}>{idx + 1}.</span>
                       {item.name}
                     </span>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontSize: 11, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{item.section}</span>
+                      <span style={{ fontSize: 12, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>{item.section}</span>
                       <button
                         type="button"
                         onClick={() => setDraftQueue((q) => q.filter((i) => i.exerciseId !== item.exerciseId))}
@@ -631,7 +631,7 @@ export function ExerciseLibraryView({
                 borderRadius: 8,
                 padding: "7px 10px",
                 color: "var(--text-primary)",
-                fontSize: 12.5,
+                fontSize: 13.5,
                 fontFamily: "inherit",
                 maxWidth: 180,
               }}
@@ -656,7 +656,7 @@ export function ExerciseLibraryView({
                 }}
                 placeholder="Workout name (e.g. Upper Body Push)…"
                 autoFocus
-                style={{ flex: "1 1 180px", padding: "8px 12px", fontSize: 13.5 }}
+                style={{ flex: "1 1 180px", padding: "8px 12px", fontSize: 14.5 }}
               />
             )}
 
@@ -670,7 +670,7 @@ export function ExerciseLibraryView({
                 borderRadius: 8,
                 padding: "7px 9px",
                 color: "var(--text-secondary)",
-                fontSize: 12,
+                fontSize: 13,
                 fontFamily: "inherit",
               }}
             >
@@ -691,7 +691,7 @@ export function ExerciseLibraryView({
                 border: "1px solid var(--hairline)",
                 background: dockCount > 0 ? "color-mix(in srgb, var(--success) 16%, transparent)" : "var(--surface-2)",
                 color: dockCount > 0 ? "var(--success)" : "var(--text-secondary)",
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 600,
                 cursor: "pointer",
                 fontFamily: "inherit",
@@ -738,7 +738,7 @@ export function ExerciseLibraryView({
             </div>
           </div>
           {dockCount === 0 && (
-            <div style={{ padding: "0 14px 10px", fontSize: 11.5, color: "var(--text-tertiary)" }}>
+            <div style={{ padding: "0 14px 10px", fontSize: 12.5, color: "var(--text-tertiary)" }}>
               Tap the <strong style={{ color: "var(--text-secondary)" }}>+</strong> button beside any exercise to add it straight into this workout.
             </div>
           )}
@@ -863,7 +863,7 @@ function PlaylistPopover({
     >
       <div style={{ padding: "10px 12px 8px", borderBottom: "1px solid var(--hairline)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             Add &ldquo;{anchor.exercise.name}&rdquo;
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer", padding: 2 }}>
@@ -884,7 +884,7 @@ function PlaylistPopover({
               borderRadius: 8,
               padding: "7px 10px 7px 28px",
               color: "var(--text-primary)",
-              fontSize: 12.5,
+              fontSize: 13.5,
               outline: "none",
               fontFamily: "inherit",
             }}
@@ -909,7 +909,7 @@ function PlaylistPopover({
                 borderRadius: 8,
                 padding: "6px 10px",
                 color: "var(--text-primary)",
-                fontSize: 12.5,
+                fontSize: 13.5,
                 outline: "none",
                 fontFamily: "inherit",
               }}
@@ -937,7 +937,7 @@ function PlaylistPopover({
         {/* Standalone workouts */}
         <div style={popSectionLabel}>Workouts</div>
         {visibleWorkouts.length === 0 ? (
-          <div style={{ padding: "6px 10px", fontSize: 12, color: "var(--text-tertiary)" }}>
+          <div style={{ padding: "6px 10px", fontSize: 13, color: "var(--text-tertiary)" }}>
             {workouts.length === 0 ? "No workouts yet — create one above." : "No matching workouts."}
           </div>
         ) : (
@@ -953,7 +953,7 @@ function PlaylistPopover({
                 >
                   <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>{w.name}</span>
-                    <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                    <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                       {w.exerciseCount} exercise{w.exerciseCount === 1 ? "" : "s"}
                     </span>
                   </span>
@@ -975,7 +975,7 @@ function PlaylistPopover({
         {/* Workout programs & days */}
         <div style={{ ...popSectionLabel, marginTop: 6 }}>Programs</div>
         {visiblePrograms.length === 0 ? (
-          <div style={{ padding: "6px 10px", fontSize: 12, color: "var(--text-tertiary)" }}>
+          <div style={{ padding: "6px 10px", fontSize: 13, color: "var(--text-tertiary)" }}>
             {programs.length === 0 ? "No active programs yet." : "No matching programs."}
           </div>
         ) : (
@@ -1006,11 +1006,11 @@ function PlaylistPopover({
                     </span>
                   </span>
                   {p.days.length === 0 ? (
-                    <span style={{ fontSize: 11, color: "var(--text-tertiary)", flexShrink: 0 }}>+ Day 1</span>
+                    <span style={{ fontSize: 12, color: "var(--text-tertiary)", flexShrink: 0 }}>+ Day 1</span>
                   ) : inProgram ? (
                     <span style={{ width: 8, height: 8, borderRadius: 999, background: "var(--success)", flexShrink: 0 }} title="Added to at least one day" />
                   ) : (
-                    <span style={{ fontSize: 11, color: "var(--text-tertiary)", flexShrink: 0 }}>{p.days.length}d</span>
+                    <span style={{ fontSize: 12, color: "var(--text-tertiary)", flexShrink: 0 }}>{p.days.length}d</span>
                   )}
                 </button>
                 {isExpanded && p.days.length > 0 && (
@@ -1024,7 +1024,7 @@ function PlaylistPopover({
                           type="button"
                           className="ex-popover-item"
                           onClick={() => onToggleProgramDay(p.id, d.id)}
-                          style={{ padding: "6px 10px", fontSize: 12.5 }}
+                          style={{ padding: "6px 10px", fontSize: 13.5 }}
                         >
                           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
                             {multiWeek ? `W${d.week} · ` : ""}{d.name}
@@ -1167,7 +1167,7 @@ function ExerciseSheet({
           <div>
             <Label htmlFor="ex-muscles" srOnly>Muscle groups</Label>
             <Input id="ex-muscles" value={muscles} onChange={(e) => setMuscles(e.target.value)} placeholder="Muscle groups (comma separated)" />
-            <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>Used to compute total volume sets in programs.</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>Used to compute total volume sets in programs.</div>
           </div>
           <div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -1177,7 +1177,7 @@ function ExerciseSheet({
                 onClick={autoFind}
                 disabled={finding || !name.trim()}
                 style={{
-                  display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600,
+                  display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600,
                   padding: "4px 9px", borderRadius: 6, cursor: name.trim() ? "pointer" : "not-allowed",
                   border: "1px solid var(--hairline)", background: "var(--surface-2)", color: "var(--text-secondary)",
                   opacity: finding ? 0.6 : 1,
@@ -1198,7 +1198,7 @@ function ExerciseSheet({
               </div>
             )}
             <Input id="ex-video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="Paste a YouTube link, or use Auto-find" />
-            <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>
               {videoId ? "YouTube video will embed in the exercise." : "Paste any YouTube link and it embeds automatically."}
             </div>
           </div>
@@ -1236,21 +1236,21 @@ function CatChip({ label, count, active, onClick }: { label: string; count: numb
       onClick={onClick}
       style={{
         display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px", borderRadius: 999,
-        fontSize: 12.5, fontWeight: active ? 600 : 500, cursor: "pointer",
+        fontSize: 13.5, fontWeight: active ? 600 : 500, cursor: "pointer",
         border: `1px solid ${active ? "var(--accent)" : "var(--hairline)"}`,
         background: active ? "color-mix(in srgb, var(--accent) 15%, transparent)" : "transparent",
         color: active ? "var(--accent)" : "var(--text-secondary)",
       }}
     >
       {label}
-      <span style={{ fontSize: 10.5, opacity: 0.75, fontFamily: "var(--font-mono), monospace" }}>{count}</span>
+      <span style={{ fontSize: 11.5, opacity: 0.75, fontFamily: "var(--font-mono), monospace" }}>{count}</span>
     </button>
   );
 }
 
 const popSectionLabel: React.CSSProperties = {
   padding: "6px 10px 3px",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.07em",
   color: "var(--text-tertiary)",
@@ -1263,11 +1263,11 @@ const row: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",

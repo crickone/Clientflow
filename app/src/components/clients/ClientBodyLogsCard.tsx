@@ -39,7 +39,7 @@ export function ClientBodyLogsCard({ logs }: { logs: BodyLogEntry[] }) {
     <Card style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
         <CardLabel>Client weigh-ins & measurements</CardLabel>
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           {logs.length} {logs.length === 1 ? "entry" : "entries"} logged in app
         </span>
       </div>
@@ -51,7 +51,7 @@ export function ClientBodyLogsCard({ logs }: { logs: BodyLogEntry[] }) {
               <span className="bs-tile-label">{spec.label}</span>
               <span className="bs-tile-value">{formatBodyValue(spec.key, summary.latest)}</span>
               {summary.delta !== null && (
-                <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                   {formatBodyDelta(spec.key, summary.delta)} since first log
                 </span>
               )}
@@ -64,13 +64,13 @@ export function ClientBodyLogsCard({ logs }: { logs: BodyLogEntry[] }) {
         <div style={{ display: "grid", gridTemplateColumns: weightPoints.length > 1 && waistPoints.length > 1 ? "repeat(auto-fit, minmax(260px, 1fr))" : "1fr", gap: 16 }}>
           {weightPoints.length > 1 && (
             <div style={{ display: "grid", gap: 6 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Weight trend</span>
+              <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-secondary)" }}>Weight trend</span>
               <TrendChart label="Weight" unit=" kg" points={weightPoints} height={120} />
             </div>
           )}
           {waistPoints.length > 1 && (
             <div style={{ display: "grid", gap: 6 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}>Waist trend</span>
+              <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-secondary)" }}>Waist trend</span>
               <TrendChart label="Waist" unit=" cm" points={waistPoints} height={120} />
             </div>
           )}

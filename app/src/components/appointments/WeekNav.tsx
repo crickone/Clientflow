@@ -58,7 +58,7 @@ export function WeekNav({ weekStart, view, dayIso }: Props) {
         </Link>
         <div
           style={{
-            fontSize: 13,
+            fontSize: 14,
             color: "var(--text-secondary)",
             minWidth: 180,
             textAlign: "center",
@@ -82,7 +82,7 @@ export function WeekNav({ weekStart, view, dayIso }: Props) {
         <Link
           href={buildDayHref()}
           style={{
-            fontSize: 12,
+            fontSize: 13,
             color: "var(--text-secondary)",
             marginLeft: 4,
             padding: "4px 10px",
@@ -124,7 +124,7 @@ export function WeekNav({ weekStart, view, dayIso }: Props) {
       </Link>
       <div
         style={{
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-secondary)",
           minWidth: 220,
           textAlign: "center",
@@ -148,7 +148,7 @@ export function WeekNav({ weekStart, view, dayIso }: Props) {
       <Link
         href={buildHref()}
         style={{
-          fontSize: 12,
+          fontSize: 13,
           color: "var(--text-secondary)",
           marginLeft: 4,
           padding: "4px 10px",

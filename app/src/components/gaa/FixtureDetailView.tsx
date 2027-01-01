@@ -118,13 +118,13 @@ export function FixtureDetailView({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 18 }}>
         <Card style={{ padding: 22, display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Logistics</h2>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>Logistics</h2>
             <StatusPill tone={event.kind === "match" ? "info" : "success"}>
               {event.kind === "match" ? `Match · ${event.homeAway}` : "Pitch training"}
             </StatusPill>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13.5, color: "var(--text-secondary)" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 14.5, color: "var(--text-secondary)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
               <Calendar size={14} style={{ color: "var(--text-tertiary)" }} />
               <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>{event.date}</span>
@@ -164,7 +164,7 @@ export function FixtureDetailView({
                   borderRadius: "var(--radius)",
                   background: "var(--surface-2)",
                   border: "1px solid var(--hairline)",
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-primary)",
                 }}
               >
@@ -191,7 +191,7 @@ export function FixtureDetailView({
         <Card style={{ padding: 22 }}>
           <form onSubmit={saveResult} style={{ display: "flex", flexDirection: "column", gap: 14, height: "100%" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
                 {event.kind === "match" ? "Status & GAA scoreline" : "Session status"}
               </h2>
               {ourFormatted && oppFormatted && (
@@ -274,7 +274,7 @@ export function FixtureDetailView({
       {/* Availability & Roll Call */}
       <section style={gaaSurfaceStyle}>
         <div style={gaaSectionHeadStyle}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
             Player availability & roll call
           </h2>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -286,7 +286,7 @@ export function FixtureDetailView({
         </div>
 
         {roster.length === 0 ? (
-          <div style={{ padding: 28, textAlign: "center", fontSize: 13.5, color: "var(--text-tertiary)" }}>
+          <div style={{ padding: 28, textAlign: "center", fontSize: 14.5, color: "var(--text-tertiary)" }}>
             No players in {event.squadName} yet.{" "}
             <Link href={`/squads/${event.squadId}`} style={{ color: "var(--accent-ink)" }}>
               Add players to the squad
@@ -295,9 +295,9 @@ export function FixtureDetailView({
           </div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14.5 }}>
               <thead>
-                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)", fontSize: 12 }}>
+                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)", fontSize: 13 }}>
                   <th style={{ padding: "11px 20px", fontWeight: 500 }}>Player</th>
                   <th style={{ padding: "11px 12px", fontWeight: 500 }}>Fitness</th>
                   <th style={{ padding: "11px 12px", fontWeight: 500 }}>Availability (RSVP)</th>
@@ -313,7 +313,7 @@ export function FixtureDetailView({
                     <td style={{ padding: "12px 20px" }}>
                       <div style={{ fontWeight: 500, color: "var(--text-primary)" }}>{row.fullName}</div>
                       {row.rsvpReason && (
-                        <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                        <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                           Note: {row.rsvpReason}
                         </div>
                       )}
@@ -356,7 +356,7 @@ export function FixtureDetailView({
                               style={{
                                 padding: "5px 11px",
                                 borderRadius: 8,
-                                fontSize: 12.5,
+                                fontSize: 13.5,
                                 fontWeight: active ? 600 : 500,
                                 border: active ? `1px solid ${color}` : "1px solid var(--hairline)",
                                 background: active ? soft : "var(--surface-2)",

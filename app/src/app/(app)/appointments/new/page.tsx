@@ -92,7 +92,7 @@ export default async function NewAppointmentPage(props: Props) {
                 }}
               >
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>
                     Balance
                   </div>
                   <div
@@ -100,19 +100,19 @@ export default async function NewAppointmentPage(props: Props) {
                       color: empty ? "var(--text-tertiary)" : "var(--text-primary)",
                       fontWeight: 600,
                       fontFamily: "var(--font-heading)",
-                      fontSize: 22,
+                      fontSize: 23,
                     }}
                   >
                     {formatEur(balance)}
                   </div>
                   {partiallyUsed && (
-                    <div style={{ color: "var(--text-tertiary)", fontSize: 11, marginTop: 2 }}>
+                    <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
                       of {formatEur(voucher.valueEur)} original
                     </div>
                   )}
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>
                     Recipient
                   </div>
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>
@@ -120,7 +120,7 @@ export default async function NewAppointmentPage(props: Props) {
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>
                     Expiry
                   </div>
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>
@@ -128,7 +128,7 @@ export default async function NewAppointmentPage(props: Props) {
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>
                     Status
                   </div>
                   {empty ? (

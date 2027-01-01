@@ -58,7 +58,7 @@ const selectStyle: CSSProperties = {
   borderRadius: "var(--radius)",
   padding: "9px 12px",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   outline: "none",
   fontFamily: "inherit",
 };
@@ -346,10 +346,10 @@ function DeleteStageButton({ stage, stages, pipelineId }: { stage: StageRecord; 
       </DialogTrigger>
       <DialogContent title="Delete stage" description={stage.name} width={420}>
         {!gate.ok ? (
-          <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.5 }}>{gate.reason}</p>
+          <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}>{gate.reason}</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.5 }}>
+            <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}>
               Any leads currently on <strong>{stage.name}</strong> move to the stage you pick below. This
               can&apos;t be undone.
             </p>

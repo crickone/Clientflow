@@ -165,11 +165,11 @@ export function BrandingForm({
                       colour={THEME_MODES[mode].ink}
                       onShapeMissing={() => setNoShape(true)}
                     />
-                    <span style={{ fontSize: 12, color: THEME_MODES[mode].ink, opacity: 0.72 }}>{mode === "light" ? "Light mode" : "Dark mode"}</span>
+                    <span style={{ fontSize: 13, color: THEME_MODES[mode].ink, opacity: 0.72 }}>{mode === "light" ? "Light mode" : "Dark mode"}</span>
                   </div>
                 ))}
               </div>
-              <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
+              <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
                 {noShape
                   ? "Shown as uploaded. Use a transparent PNG for a logo that suits light and dark."
                   : "The app shows your logo in one colour, so it reads in light and dark mode."}
@@ -186,7 +186,7 @@ export function BrandingForm({
                 border: "1px dashed var(--hairline-strong)",
                 minHeight: 180,
                 color: "var(--text-tertiary)",
-                fontSize: 13,
+                fontSize: 14,
                 textAlign: "center",
               }}
             >
@@ -232,12 +232,12 @@ export function BrandingForm({
           </div>
 
           {error && (
-            <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>
+            <div style={{ color: "#dc2626", fontSize: 14 }}>{error}</div>
           )}
 
           <div
             style={{
-              fontSize: 12,
+              fontSize: 13,
               color: "var(--text-tertiary)",
               lineHeight: 1.6,
             }}
@@ -255,7 +255,7 @@ export function BrandingForm({
         <div style={{ display: "grid", gap: 16 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-secondary)",
               lineHeight: 1.6,
             }}
@@ -321,7 +321,7 @@ export function BrandingForm({
                 background: "var(--bg)",
                 color: "var(--text-primary)",
                 fontFamily: "var(--font-mono), monospace",
-                fontSize: 13,
+                fontSize: 14,
               }}
             />
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -347,7 +347,7 @@ export function BrandingForm({
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginRight: "auto" }}>
+            <span style={{ fontSize: 13, color: "var(--text-tertiary)", marginRight: "auto" }}>
               Used for client emails, invites, Content Studio defaults, and your client mobile app.
             </span>
             <SaveStatus autosave={accentAutosave} sticky={false} />
@@ -368,7 +368,7 @@ export function BrandingForm({
               width: "100%",
               resize: "vertical",
               font: "inherit",
-              fontSize: 13,
+              fontSize: 14,
               padding: 10,
               borderRadius: "var(--radius)",
               border: "1px solid var(--hairline)",
@@ -377,7 +377,7 @@ export function BrandingForm({
             }}
           />
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginRight: "auto" }}>
+            <span style={{ fontSize: 13, color: "var(--text-tertiary)", marginRight: "auto" }}>
               The look-and-feel half of every AI post image prompt. Leave blank
               to use the default shown above.
             </span>
@@ -412,7 +412,7 @@ function FontSelect({
         borderRadius: "var(--radius)",
         padding: "10px 14px",
         color: "var(--text-primary)",
-        fontSize: 14,
+        fontSize: 15,
         fontFamily: "inherit",
         cursor: "pointer",
       }}

@@ -31,7 +31,7 @@ export function AddSiteForm() {
         <div>
           <Label htmlFor="slug" srOnly>Slug (optional)</Label>
           <Input id="slug" name="slug" placeholder="Slug (optional)" error={state.error} />
-          <p style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+          <p style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
             Used internally and as the dev preview path. Auto-derived from the name
             if blank.
           </p>
@@ -39,7 +39,7 @@ export function AddSiteForm() {
         <div>
           <Label htmlFor="primaryHost" srOnly>Primary domain (optional)</Label>
           <Input id="primaryHost" name="primaryHost" placeholder="Primary domain (optional)" />
-          <p style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+          <p style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
             Canonical hostname for SEO/sitemap. You can add domains later under the
             site&apos;s Domains tab.
           </p>

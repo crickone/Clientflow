@@ -80,7 +80,7 @@ export function LookupClient({ conditions, categories }: Props) {
               alignItems: "center",
               gap: 6,
               padding: "8px 14px",
-              fontSize: 13,
+              fontSize: 14,
               border: "1px solid var(--hairline)",
               borderRadius: "var(--radius)",
               background: "var(--bg)",
@@ -93,20 +93,20 @@ export function LookupClient({ conditions, categories }: Props) {
         )}
       </div>
 
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+      <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
         {filtered.length} of {conditions.length} conditions
       </div>
 
       {/* Results */}
       <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
         {grouped.length === 0 && (
-          <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14, border: "1px dashed var(--hairline)", borderRadius: "var(--radius)" }}>
+          <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 15, border: "1px dashed var(--hairline)", borderRadius: "var(--radius)" }}>
             No conditions match. Try a different search or clear the filters.
           </div>
         )}
         {grouped.map(([category, rows]) => (
           <section key={category}>
-            <div style={{ fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 12 }}>
+            <div style={{ fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 12 }}>
               {category}
             </div>
             <div className="dt-wrap">
@@ -134,7 +134,7 @@ export function LookupClient({ conditions, categories }: Props) {
                                 key={t}
                                 title={active ? (lead ? `${t} — lead with` : t) : `${t} — not recommended`}
                                 style={{
-                                  fontSize: 10.5,
+                                  fontSize: 11.5,
                                   letterSpacing: "0.06em",
                                   padding: "3px 9px",
                                   borderRadius: "var(--radius)",
@@ -164,7 +164,7 @@ export function LookupClient({ conditions, categories }: Props) {
       </div>
 
       {/* Legend */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 12, color: "var(--text-secondary)", padding: "12px 0", borderTop: "1px solid var(--hairline)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, color: "var(--text-secondary)", padding: "12px 0", borderTop: "1px solid var(--hairline)" }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 12, height: 12, borderRadius: "var(--radius)", background: "var(--text-primary)", display: "inline-block" }} />
           Filled pill = primary therapy (lead with this)
@@ -189,7 +189,7 @@ function FilterChip({ label, value, options, onChange }: { label: string; value:
         background: "var(--bg)",
         border: "1px solid var(--hairline)",
         borderRadius: "var(--radius)",
-        fontSize: 13,
+        fontSize: 14,
         color: "var(--text-secondary)",
         cursor: "pointer",
       }}
@@ -203,7 +203,7 @@ function FilterChip({ label, value, options, onChange }: { label: string; value:
           border: "none",
           background: "transparent",
           color: "var(--text-primary)",
-          fontSize: 13,
+          fontSize: 14,
           padding: "0 8px",
           outline: "none",
           cursor: "pointer",

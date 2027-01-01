@@ -68,7 +68,7 @@ export function AttendanceDashboard({
               onClick={() => router.push(`/attendance?range=${p.key}`)}
               style={{
                 padding: "7px 14px",
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 500,
                 background: range === p.key ? "var(--surface-2)" : "transparent",
                 color: range === p.key ? "var(--text-primary)" : "var(--text-tertiary)",
@@ -80,7 +80,7 @@ export function AttendanceDashboard({
             </button>
           ))}
         </div>
-        <span style={{ fontSize: 13, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" }}>
+        <span style={{ fontSize: 14, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" }}>
           {fmtDate(from)} - {fmtDate(to)}
         </span>
         <Link href={`/attendance/bookings?from=${from}&to=${to}`} style={{ marginLeft: "auto" }}>
@@ -137,14 +137,14 @@ export function AttendanceDashboard({
             style={{
               margin: 0,
               fontFamily: "var(--font-heading), sans-serif",
-              fontSize: 16,
+              fontSize: 17,
               fontWeight: 600,
               letterSpacing: "-0.01em",
             }}
           >
             Client activity
           </h3>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length} clients</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{filtered.length} clients</span>
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
             <div style={{ width: 220 }}>
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients…" />
@@ -174,7 +174,7 @@ export function AttendanceDashboard({
               padding: "9px 16px",
               borderBottom: "1px solid var(--hairline)",
               background: "transparent",
-              fontSize: 12.5,
+              fontSize: 13.5,
               fontWeight: 500,
               color: "var(--text-tertiary)",
             }}
@@ -185,7 +185,7 @@ export function AttendanceDashboard({
             <div style={{ textAlign: "right" }}>Sessions</div>
           </div>
           {filtered.length === 0 && (
-            <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 13 }}>
+            <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14 }}>
               No clients match.
             </div>
           )}
@@ -199,7 +199,7 @@ export function AttendanceDashboard({
                 padding: "11px 16px",
                 borderBottom: "1px solid var(--hairline)",
                 alignItems: "center",
-                fontSize: 13,
+                fontSize: 14,
               }}
             >
               <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -214,7 +214,7 @@ export function AttendanceDashboard({
                 {r.lastSessionDate ? (
                   <>
                     {r.lastSessionName}{" "}
-                    <span style={{ color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", fontSize: 11 }}>
+                    <span style={{ color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace", fontSize: 12 }}>
                       · {fmtDate(r.lastSessionDate)}
                     </span>
                   </>
@@ -251,17 +251,17 @@ function StatCard({ label, value, foot }: { label: string; value: number | strin
     >
       <div
         style={{
-          fontSize: 12.5,
+          fontSize: 13.5,
           fontWeight: 500,
           color: "var(--text-tertiary)",
         }}
       >
         {label}
       </div>
-      <div style={{ fontSize: 28, fontWeight: 600, fontFamily: "var(--font-heading), sans-serif", fontVariantNumeric: "tabular-nums", lineHeight: 1.2, margin: "4px 0 2px" }}>
+      <div style={{ fontSize: 29, fontWeight: 600, fontFamily: "var(--font-heading), sans-serif", fontVariantNumeric: "tabular-nums", lineHeight: 1.2, margin: "4px 0 2px" }}>
         {value}
       </div>
-      <div style={{ fontSize: 12.5 }}>{foot}</div>
+      <div style={{ fontSize: 13.5 }}>{foot}</div>
     </div>
   );
 }
@@ -304,14 +304,14 @@ function DailyChart({ daily }: { daily: { date: string; count: number }[] }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
         <div
           style={{
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: 500,
             color: "var(--text-tertiary)",
           }}
         >
           Bookings per day
         </div>
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{total} total</div>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{total} total</div>
       </div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 120, overflowX: "auto" }}>
         {daily.map((d) => (
@@ -341,5 +341,5 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

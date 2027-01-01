@@ -342,7 +342,7 @@ export function MembershipsView({
       <div>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 14 }}>
           <h3 style={sectionTitle}>Plans</h3>
-          <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-tertiary)" }}>
+          <span style={{ marginLeft: 10, fontSize: 13, color: "var(--text-tertiary)" }}>
             {catalog.length}
           </span>
           <Button style={{ marginLeft: "auto" }} onClick={openCreate}>
@@ -388,14 +388,14 @@ export function MembershipsView({
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                    <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{m.name}</div>
-                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>
+                    <div style={{ fontSize: 16, fontWeight: 500, color: "var(--text-primary)" }}>{m.name}</div>
+                    <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19 }}>
                       {euros(m.priceCents)}
                     </div>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 6 }}>
-                    <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{sessionsLabel(m)}</div>
-                    <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{durationLabel(m)}</div>
+                    <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{sessionsLabel(m)}</div>
+                    <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{durationLabel(m)}</div>
                   </div>
                   {(m.category || m.proRateDay || m.presaleEnds || m.linkedClientsLimit > 0 || m.visibility === "private") && (
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
@@ -438,7 +438,7 @@ export function MembershipsView({
                         border: `1px solid ${selected ? "var(--accent)" : "var(--hairline)"}`,
                         background: selected ? "var(--accent-soft)" : "var(--surface-2)",
                         color: selected ? "var(--accent-ink)" : liveTotal > 0 ? "var(--text-primary)" : "var(--text-tertiary)",
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         fontWeight: 500,
                         cursor: "pointer",
                         fontFamily: "inherit",
@@ -468,7 +468,7 @@ export function MembershipsView({
       <div ref={purchasedSectionRef}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
           <h3 style={sectionTitle}>Members on plans</h3>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length}</span>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{filtered.length}</span>
           {planFilter !== "all" && (
             <button
               type="button"
@@ -482,7 +482,7 @@ export function MembershipsView({
                 border: "1px solid var(--accent)",
                 background: "var(--accent-soft)",
                 color: "var(--accent-ink)",
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 500,
                 cursor: "pointer",
                 fontFamily: "inherit",
@@ -504,7 +504,7 @@ export function MembershipsView({
                   borderRadius: "var(--radius-field)",
                   padding: "8px 12px",
                   color: "var(--text-primary)",
-                  fontSize: 13,
+                  fontSize: 14,
                   fontFamily: "inherit",
                   maxWidth: 220,
                 }}
@@ -522,7 +522,7 @@ export function MembershipsView({
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search clients or plans..."
-                style={{ padding: "8px 12px", fontSize: 13 }}
+                style={{ padding: "8px 12px", fontSize: 14 }}
               />
             </div>
             <Button variant="outline" onClick={() => setAssignOpen(true)}>
@@ -537,10 +537,10 @@ export function MembershipsView({
           <div style={migrationBar}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                   Recurring billing{activeBillingRail ? ` · ${billingRailLabel(activeBillingRail)}` : ""}
                 </div>
-                <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   {migrationStats.onAutomaticBilling} of {migrationStats.totalLive} active/frozen members on automatic billing
                   <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>
                     {" · "}
@@ -553,7 +553,7 @@ export function MembershipsView({
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   {confirmBulk ? (
                     <>
-                      <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                      <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
                         Email {Math.min(100, migrationStats.eligibleEmailIds.length)} eligible members ({billingRailShortLabel(activeBillingRail)})?
                       </span>
                       <Button size="sm" variant="ghost" disabled={bulkPending} onClick={() => setConfirmBulk(false)}>
@@ -596,24 +596,24 @@ export function MembershipsView({
 
             {!activeBillingRail ? (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 2 }}>
-                <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
                   Connect GoCardless Direct Debit or Stripe in Settings &gt; Connections to send billing setup links and collect recurring renewals.
                 </span>
                 <Link
                   href="/settings/connections"
-                  style={{ fontSize: 12.5, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
+                  style={{ fontSize: 13.5, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
                 >
                   Open Connections
                 </Link>
               </div>
             ) : canChooseRail && isAdmin ? (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 2 }}>
-                <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   Recurring memberships use {billingRailLabel(activeBillingRail)}. Stripe handles one-off offers and gift vouchers.
                 </span>
                 <Link
                   href="/settings/connections"
-                  style={{ fontSize: 12, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
+                  style={{ fontSize: 13, fontWeight: 500, color: "var(--accent-ink)", textDecoration: "none" }}
                 >
                   Change billing rail
                 </Link>
@@ -643,7 +643,7 @@ export function MembershipsView({
                   }}
                 >
                   <span>{tab.label}</span>
-                  <span style={{ fontSize: 11, opacity: 0.78 }}>{count}</span>
+                  <span style={{ fontSize: 12, opacity: 0.78 }}>{count}</span>
                 </button>
               );
             })}
@@ -685,7 +685,7 @@ export function MembershipsView({
                 <div style={{ textAlign: "right" }}>Actions</div>
               </div>
               {filtered.length === 0 && (
-                <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 13 }}>
+                <div style={{ padding: "26px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14 }}>
                   No purchased memberships.
                 </div>
               )}
@@ -773,7 +773,7 @@ function PurchasedRow({
       </div>
       <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
         <span style={{ ...clip, color: "var(--text-primary)", fontWeight: 500 }}>{r.membershipName}</span>
-        <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
           {euros(r.priceCents)}
           {r.billingInterval && r.billingCount ? ` / ${durationLabel({ billingCount: r.billingCount, billingInterval: r.billingInterval })}` : ""}
         </span>
@@ -782,8 +782,8 @@ function PurchasedRow({
         <StatusBadge status={r.status} />
         <BillingBadge membership={r} />
       </div>
-      <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{fmtDate(r.startDate)}</div>
-      <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{billingCell}</div>
+      <div style={{ color: "var(--text-secondary)", fontSize: 13.5 }}>{fmtDate(r.startDate)}</div>
+      <div style={{ color: "var(--text-secondary)", fontSize: 13.5 }}>{billingCell}</div>
       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
         {r.status === "active" ? (
           <button style={miniBtn} disabled={pending} onClick={(e) => set(e, "cancelled")}>
@@ -910,11 +910,11 @@ function PurchasedDetailSheet({
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
               <Avatar initials={initials(d.clientName)} size={40} />
               <div style={{ minWidth: 0 }}>
-                <Link href={`/clients/${d.clientId}`} className="mdir-name" style={{ fontSize: 15 }}>
+                <Link href={`/clients/${d.clientId}`} className="mdir-name" style={{ fontSize: 16 }}>
                   {d.clientName}
                 </Link>
                 {d.clientEmail && (
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 5 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", display: "flex", alignItems: "center", gap: 5 }}>
                     <Mail size={12} />
                     {d.clientEmail}
                   </div>
@@ -926,10 +926,10 @@ function PurchasedDetailSheet({
           {/* plan summary */}
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 16 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-              <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{d.membershipName}</div>
-              <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 18 }}>{euros(d.priceCents)}</div>
+              <div style={{ fontSize: 16, fontWeight: 500, color: "var(--text-primary)" }}>{d.membershipName}</div>
+              <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19 }}>{euros(d.priceCents)}</div>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 4, fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 4, fontSize: 13.5, color: "var(--text-secondary)" }}>
               <span>{usageLabel}</span>
               <span style={{ color: "var(--text-tertiary)" }}>Billed every {plural(d.billingCount, d.billingInterval)}</span>
             </div>
@@ -942,13 +942,13 @@ function PurchasedDetailSheet({
                 <div style={detailLabel}>
                   {d.status === "frozen" ? "Resumes billing" : d.status === "ending" ? "Ends on" : "Next billing"}
                 </div>
-                <div style={{ fontSize: 13, marginTop: 3 }}>
+                <div style={{ fontSize: 14, marginTop: 3 }}>
                   {d.status === "ending" ? fmtDate(d.endDate) : fmtDate(d.nextBillingDate)}
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={detailLabel}>Payment type</div>
-                <div style={{ fontSize: 13, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <div style={{ fontSize: 14, marginTop: 3, display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                   {billingStanding.rail === "gocardless" ? (
                     <>
                       <Landmark size={13} /> GoCardless Direct Debit
@@ -977,10 +977,10 @@ function PurchasedDetailSheet({
                   background: "rgba(239, 68, 68, 0.06)",
                 }}
               >
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
                   Payment past due ({billingStanding.rail ? billingRailLabel(billingStanding.rail) : "Billing"})
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                   An automatic renewal failed on this subscription. Resolve or cancel the existing subscription before starting a new billing link so the member is not double-billed.
                 </div>
               </div>
@@ -988,12 +988,12 @@ function PurchasedDetailSheet({
 
             {canSetupActiveRail && activeBillingRail && (
               <div style={inlinePanel}>
-                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
                   {activeBillingRail === "gocardless"
                     ? "GoCardless Direct Debit (SEPA / Bacs)"
                     : "Stripe recurring billing"}
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                   {activeBillingRail === "gocardless"
                     ? "Send a secure GoCardless mandate link. No payment is taken today; the first Direct Debit collection stays anchored to the member's next billing date."
                     : "Send a secure Stripe card-setup link. No payment is taken today; the first renewal stays anchored to the member's next billing date."}
@@ -1021,7 +1021,7 @@ function PurchasedDetailSheet({
                   </Button>
                 </div>
                 {!d.clientEmail && (
-                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                     Add an email address on this client&apos;s profile to send them a billing setup email.
                   </div>
                 )}
@@ -1030,10 +1030,10 @@ function PurchasedDetailSheet({
 
             {canSetupActiveRail && !activeBillingRail && (
               <div style={inlinePanel}>
-                <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
                   Automatic billing not connected
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                   Connect GoCardless Direct Debit or Stripe in{" "}
                   <Link href="/settings/connections" style={{ color: "var(--accent-ink)" }}>
                     Settings &gt; Connections
@@ -1046,7 +1046,7 @@ function PurchasedDetailSheet({
             {d.notes && (
               <div>
                 <div style={detailLabel}>Notes</div>
-                <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 3 }}>{d.notes}</div>
+                <div style={{ fontSize: 13.5, color: "var(--text-secondary)", marginTop: 3 }}>{d.notes}</div>
               </div>
             )}
 
@@ -1086,7 +1086,7 @@ function PurchasedDetailSheet({
 
               {mode === "freeze" && (
                 <div style={inlinePanel}>
-                  <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
                     Freeze membership
                   </div>
                   <div>
@@ -1096,7 +1096,7 @@ function PurchasedDetailSheet({
                       type="date"
                       value={actionDate}
                       onChange={(e) => setActionDate(e.target.value)}
-                      style={{ padding: "8px 12px", fontSize: 13 }}
+                      style={{ padding: "8px 12px", fontSize: 14 }}
                     />
                   </div>
                   <div>
@@ -1106,7 +1106,7 @@ function PurchasedDetailSheet({
                       value={actionNotes}
                       onChange={(e) => setActionNotes(e.target.value)}
                       placeholder="e.g. Travel or injury hold"
-                      style={{ padding: "8px 12px", fontSize: 13 }}
+                      style={{ padding: "8px 12px", fontSize: 14 }}
                     />
                   </div>
                   <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -1132,7 +1132,7 @@ function PurchasedDetailSheet({
 
               {mode === "ending" && (
                 <div style={inlinePanel}>
-                  <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-primary)" }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
                     Schedule membership end
                   </div>
                   <div>
@@ -1142,7 +1142,7 @@ function PurchasedDetailSheet({
                       type="date"
                       value={actionDate}
                       onChange={(e) => setActionDate(e.target.value)}
-                      style={{ padding: "8px 12px", fontSize: 13 }}
+                      style={{ padding: "8px 12px", fontSize: 14 }}
                     />
                   </div>
                   <div>
@@ -1152,7 +1152,7 @@ function PurchasedDetailSheet({
                       value={actionNotes}
                       onChange={(e) => setActionNotes(e.target.value)}
                       placeholder="e.g. 30-day cancellation notice"
-                      style={{ padding: "8px 12px", fontSize: 13 }}
+                      style={{ padding: "8px 12px", fontSize: 14 }}
                     />
                   </div>
                   <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -1181,16 +1181,16 @@ function PurchasedDetailSheet({
           {/* sessions used */}
           <div style={{ borderTop: "1px solid var(--hairline)", paddingTop: 16 }}>
             <h3 style={detailH}>Sessions used</h3>
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "6px 0 4px", display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <div style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "6px 0 4px", display: "inline-flex", alignItems: "center", gap: 5 }}>
               <Calendar size={12} /> {fmtDate(d.periodStart)} – {fmtDate(d.periodEnd)}
             </div>
             {d.unlimitedSessions ? (
-              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
                 Unlimited — {d.sessionsUsed} session{d.sessionsUsed === 1 ? "" : "s"} attended this period.
               </div>
             ) : (
               <>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 8 }}>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)", marginBottom: 8 }}>
                   {d.sessionsUsed} / {d.sessionsQuantity} credits used{over > 0 ? ` · ${over} over` : ""}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -1225,13 +1225,13 @@ function PurchasedDetailSheet({
             <h3 style={detailH}>Bookings this period</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
               {d.bookings.length === 0 && (
-                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No credit-bearing bookings in this period.</div>
+                <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>No credit-bearing bookings in this period.</div>
               )}
               {d.bookings.map((b, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, ...clip }}>{b.sessionName}</div>
-                    <div style={{ fontSize: 11, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+                    <div style={{ fontSize: 14, ...clip }}>{b.sessionName}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                       {fmtDate(b.date)} · {b.startTime}
                     </div>
                   </div>
@@ -1243,7 +1243,7 @@ function PurchasedDetailSheet({
             </div>
           </div>
 
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 14, lineHeight: 1.6 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 14, lineHeight: 1.6 }}>
             Credits shown are derived from this client&apos;s credit-bearing class bookings in the current usage period.
           </div>
         </div>
@@ -1560,7 +1560,7 @@ function MembershipSheet({
             <div>
               <Label>Billing cycle</Label>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span style={{ fontSize: 13, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
+                <span style={{ fontSize: 14, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
                 <Input
                   type="number"
                   min={1}
@@ -1664,7 +1664,7 @@ function MembershipSheet({
                   <div>
                     <Label>Usage interval</Label>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <span style={{ fontSize: 13, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
+                      <span style={{ fontSize: 14, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}>Every</span>
                       <Input
                         type="number"
                         min={1}
@@ -1912,7 +1912,7 @@ function AssignDialog({
                 }}
               >
                 <Avatar initials={initials(selectedClient.name)} size={26} />
-                <span style={{ fontSize: 13 }}>{selectedClient.name}</span>
+                <span style={{ fontSize: 14 }}>{selectedClient.name}</span>
                 <button
                   onClick={() => setClientId("")}
                   style={{
@@ -1942,11 +1942,11 @@ function AssignDialog({
                         style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 12px", background: "transparent", border: "none", borderBottom: "1px solid var(--hairline)", color: "var(--text-primary)", cursor: "pointer" }}
                       >
                         <Avatar initials={initials(c.name)} size={24} />
-                        <span style={{ fontSize: 13 }}>{c.name}</span>
+                        <span style={{ fontSize: 14 }}>{c.name}</span>
                       </button>
                     ))}
                     {matches.length === 0 && (
-                      <div style={{ padding: "10px 12px", fontSize: 13, color: "var(--text-tertiary)" }}>No matches.</div>
+                      <div style={{ padding: "10px 12px", fontSize: 14, color: "var(--text-tertiary)" }}>No matches.</div>
                     )}
                   </div>
                 )}
@@ -2032,8 +2032,8 @@ function Toggle({
       }}
     >
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{label}</div>
-        {hint && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
+        <div style={{ fontSize: 14.5, color: "var(--text-primary)" }}>{label}</div>
+        {hint && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{hint}</div>}
       </div>
       <span
         style={{
@@ -2109,20 +2109,20 @@ function initials(name: string) {
 const sectionTitle: React.CSSProperties = {
   margin: 0,
   fontFamily: "var(--font-heading), sans-serif",
-  fontSize: 16,
+  fontSize: 17,
   textTransform: "uppercase",
   letterSpacing: "0.02em",
 };
 const detailH: React.CSSProperties = {
   margin: 0,
-  fontSize: 12,
+  fontSize: 13,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-secondary)",
   fontFamily: "var(--font-mono), monospace",
 };
 const detailLabel: React.CSSProperties = {
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -2134,7 +2134,7 @@ const formSection: React.CSSProperties = {
   gap: 14,
 };
 const formSectionHeading: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   textTransform: "uppercase",
   letterSpacing: "0.08em",
   color: "var(--text-tertiary)",
@@ -2150,7 +2150,7 @@ const indentedBlock: React.CSSProperties = {
   border: "1px solid var(--hairline)",
 };
 const hintText: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: 12.5,
   color: "var(--text-tertiary)",
   marginTop: 6,
   lineHeight: 1.45,
@@ -2164,7 +2164,7 @@ const segmentedBtn: React.CSSProperties = {
   padding: "9px 12px",
   borderRadius: "var(--radius)",
   border: "1px solid var(--hairline)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 500,
   cursor: "pointer",
   transition: "background 0.15s var(--ease), border-color 0.15s var(--ease)",
@@ -2178,7 +2178,7 @@ const dayCell: React.CSSProperties = {
   height: 34,
   borderRadius: "var(--radius-sm)",
   border: "1px solid var(--field-border)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   cursor: "pointer",
   display: "inline-flex",
   alignItems: "center",
@@ -2207,7 +2207,7 @@ const tabBtn: React.CSSProperties = {
   padding: "6px 12px",
   borderRadius: "var(--radius)",
   border: "1px solid var(--hairline)",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 500,
   cursor: "pointer",
 };
@@ -2237,11 +2237,11 @@ const row: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -2254,7 +2254,7 @@ const miniBtn: React.CSSProperties = {
   borderRadius: "var(--radius)",
   color: "var(--text-secondary)",
   cursor: "pointer",
-  fontSize: 11.5,
+  fontSize: 12.5,
   padding: "5px 12px",
 };
 const actionPillBtn: React.CSSProperties = {
@@ -2263,7 +2263,7 @@ const actionPillBtn: React.CSSProperties = {
   borderRadius: "var(--radius)",
   color: "var(--text-primary)",
   cursor: "pointer",
-  fontSize: 12,
+  fontSize: 13,
   fontWeight: 500,
   padding: "6px 12px",
 };
@@ -2274,7 +2274,7 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   background: "var(--field-bg)",
   color: "var(--text-primary)",
-  fontSize: 13.5,
+  fontSize: 14.5,
   width: "100%",
   appearance: "none",
   WebkitAppearance: "none",

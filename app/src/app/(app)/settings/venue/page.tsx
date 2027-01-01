@@ -29,7 +29,7 @@ export default async function VenueTypeSettingsPage() {
 
       <Card style={{ padding: 28, marginTop: 16 }}>
         <CardLabel>Scheduling</CardLabel>
-        <p style={{ color: "var(--text-secondary)", fontSize: 13.5, lineHeight: 1.55, margin: "8px 0 18px" }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55, margin: "8px 0 18px" }}>
           Choose whether this business runs 1:1 appointments, a group class timetable, or Hybrid mode with both in one workspace.
         </p>
         <SchedulingModeForm current={scheduling} />
@@ -37,7 +37,7 @@ export default async function VenueTypeSettingsPage() {
 
       <Card style={{ padding: 28, marginTop: 16 }}>
         <CardLabel>Region, currency &amp; VAT</CardLabel>
-        <p style={{ color: "var(--text-secondary)", fontSize: 13.5, lineHeight: 1.55, margin: "8px 0 18px" }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55, margin: "8px 0 18px" }}>
           Sets your billing currency (EUR or GBP), Direct Debit scheme (SEPA Core or UK Bacs), local timezone, and default VAT rate for exports.
         </p>
         <RegionForm current={region} />

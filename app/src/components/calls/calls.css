@@ -36,7 +36,7 @@
   border-radius: 8px;
   color: var(--text-secondary);
   text-decoration: none;
-  font: 500 13.5px/1 var(--font-body), sans-serif;
+  font: 500 14.5px/1 var(--font-body), sans-serif;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
 
@@ -71,7 +71,7 @@
 }
 
 .cs-brand-kicker {
-  font: 500 11.5px/1 var(--font-body), sans-serif;
+  font: 500 12.5px/1 var(--font-body), sans-serif;
   color: var(--text-tertiary);
 }
 
@@ -79,7 +79,7 @@
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font: 600 15px/1.2 var(--font-body), sans-serif;
+  font: 600 16px/1.2 var(--font-body), sans-serif;
   letter-spacing: -0.012em;
   padding: 0;
   outline: none;
@@ -94,7 +94,7 @@
 }
 
 .cs-title-static {
-  font: 600 15px/1.2 var(--font-body), sans-serif;
+  font: 600 16px/1.2 var(--font-body), sans-serif;
   letter-spacing: -0.012em;
   color: var(--text-primary);
   white-space: nowrap;
@@ -168,7 +168,7 @@
   top: 14px;
   left: 16px;
   z-index: 3;
-  font: 500 12.5px/1 var(--font-body), sans-serif;
+  font: 500 13.5px/1 var(--font-body), sans-serif;
   color: rgba(255, 255, 255, 0.88);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
 }
@@ -194,12 +194,12 @@
   color: var(--bg);
   display: inline-grid;
   place-items: center;
-  font: 600 26px/1 var(--font-body), sans-serif;
+  font: 600 27px/1 var(--font-body), sans-serif;
   letter-spacing: -0.02em;
 }
 
 .cs-avatar-sub {
-  font: 400 13px/1 var(--font-body), sans-serif;
+  font: 400 14px/1 var(--font-body), sans-serif;
   color: var(--text-tertiary);
 }
 
@@ -282,7 +282,7 @@
 
 .cs-mic-hint {
   flex: none;
-  font: 400 12px/1 var(--font-body), sans-serif;
+  font: 400 13px/1 var(--font-body), sans-serif;
   color: var(--text-tertiary);
   white-space: nowrap;
 }
@@ -324,7 +324,7 @@
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font: 500 12.5px/1 var(--font-body), sans-serif;
+  font: 500 13.5px/1 var(--font-body), sans-serif;
   outline: none;
   cursor: pointer;
   text-overflow: ellipsis;
@@ -339,14 +339,14 @@
 
 .cs-ready-title {
   margin: 0;
-  font: 600 22px/1.2 var(--font-body), sans-serif;
+  font: 600 23px/1.2 var(--font-body), sans-serif;
   letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 
 .cs-ready-sub {
   margin: 0 0 6px;
-  font: 400 13.5px/1.45 var(--font-body), sans-serif;
+  font: 400 14.5px/1.45 var(--font-body), sans-serif;
   color: var(--text-tertiary);
 }
 
@@ -362,7 +362,7 @@
   border: 1px solid var(--hairline-strong);
   background: var(--surface-1);
   color: var(--text-primary);
-  font: 500 13.5px/1 var(--font-body), sans-serif;
+  font: 500 14.5px/1 var(--font-body), sans-serif;
   cursor: pointer;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease);
 }
@@ -391,7 +391,7 @@
 
 .cs-ready-foot {
   margin: 4px 0 0;
-  font: 400 12px/1.5 var(--font-body), sans-serif;
+  font: 400 13px/1.5 var(--font-body), sans-serif;
   color: var(--text-tertiary);
 }
 
@@ -404,7 +404,7 @@
   border: 0;
   background: transparent;
   color: var(--text-secondary);
-  font: 500 12px/1 var(--font-body), sans-serif;
+  font: 500 13px/1 var(--font-body), sans-serif;
   cursor: pointer;
 }
 
@@ -498,7 +498,7 @@
   border-radius: 8px;
   background: rgba(10, 10, 12, 0.78);
   color: #f7f7f8;
-  font: 500 12.5px/1 var(--font-body), sans-serif;
+  font: 500 13.5px/1 var(--font-body), sans-serif;
 }
 
 .cs-live-pill {
@@ -510,7 +510,7 @@
   border-radius: 999px;
   border: 1px solid var(--hairline);
   background: var(--surface-1);
-  font: 500 12px/1 var(--font-mono), ui-monospace, monospace;
+  font: 500 13px/1 var(--font-mono), ui-monospace, monospace;
   color: var(--text-secondary);
 }
 
@@ -549,7 +549,7 @@
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  font: 500 13px/1 var(--font-body), sans-serif;
+  font: 500 14px/1 var(--font-body), sans-serif;
   cursor: pointer;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
@@ -608,7 +608,7 @@
   justify-content: space-between;
   padding: 12px 14px;
   border-bottom: 1px solid var(--hairline);
-  font: 600 13.5px/1 var(--font-body), sans-serif;
+  font: 600 14.5px/1 var(--font-body), sans-serif;
 }
 
 .cs-chat-list {
@@ -627,12 +627,12 @@
 }
 
 .cs-chat-who {
-  font: 500 11.5px/1 var(--font-body), sans-serif;
+  font: 500 12.5px/1 var(--font-body), sans-serif;
   color: var(--text-tertiary);
 }
 
 .cs-chat-text {
-  font: 400 13.5px/1.45 var(--font-body), sans-serif;
+  font: 400 14.5px/1.45 var(--font-body), sans-serif;
   color: var(--text-primary);
   word-break: break-word;
 }
@@ -664,7 +664,7 @@
 
 .ch-topbar-title {
   margin: 0;
-  font: 600 15.5px/1 var(--font-body), sans-serif;
+  font: 600 16.5px/1 var(--font-body), sans-serif;
   letter-spacing: -0.012em;
   color: var(--text-primary);
 }
@@ -719,18 +719,18 @@
 
 .ch-detail-title {
   margin: 0;
-  font: 600 17px/1.25 var(--font-body), sans-serif;
+  font: 600 18px/1.25 var(--font-body), sans-serif;
   color: var(--text-primary);
 }
 
 .ch-detail-meta {
-  font: 400 13px/1.4 var(--font-body), sans-serif;
+  font: 400 14px/1.4 var(--font-body), sans-serif;
   color: var(--text-tertiary);
   margin-top: 4px;
 }
 
 .ch-detail-section-label {
-  font: 600 12px/1 var(--font-body), sans-serif;
+  font: 600 13px/1 var(--font-body), sans-serif;
   color: var(--text-tertiary);
   margin: 0 0 6px;
 }
@@ -740,7 +740,7 @@
   border-radius: 10px;
   border: 1px solid var(--hairline);
   background: var(--bg);
-  font: 400 13.5px/1.6 var(--font-body), sans-serif;
+  font: 400 14.5px/1.6 var(--font-body), sans-serif;
   color: var(--text-secondary);
   white-space: pre-wrap;
   max-height: 280px;

@@ -53,7 +53,7 @@ export function Badge({ colour, tone = "neutral", dot, pulse, children, style, .
         border: `1px solid ${palette.border}`,
         color: palette.fg,
         fontFamily: "inherit",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 500,
         letterSpacing: "-0.004em",
         lineHeight: 1,

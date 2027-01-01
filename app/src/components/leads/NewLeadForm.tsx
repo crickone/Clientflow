@@ -84,7 +84,7 @@ export function NewLeadForm({
                 borderRadius: "var(--radius)",
                 padding: "10px 14px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
               }}
             >

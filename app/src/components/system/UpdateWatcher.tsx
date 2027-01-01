@@ -59,7 +59,7 @@ export function UpdateWatcher({ build }: { build: string }) {
         <RefreshCw size={14} /> Reload
       </button>
       <style>{`
-.update-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:999px;background:var(--surface-2,var(--bg));border:1px solid var(--hairline-strong);box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:14px;color:var(--text-primary);max-width:calc(100vw - 32px)}
+.update-bar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:14px;padding:10px 12px 10px 18px;border-radius:999px;background:var(--surface-2,var(--bg));border:1px solid var(--hairline-strong);box-shadow:0 12px 40px rgba(0,0,0,.35);font-size:15px;color:var(--text-primary);max-width:calc(100vw - 32px)}
       `}</style>
     </div>
   );

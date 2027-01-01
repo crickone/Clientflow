@@ -263,7 +263,7 @@ export function VideoIdeas({
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
           <h2 className="nc-h2">{heading}</h2>
           {tab === "latest" && latestBatch && (
-            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
               {formatBatchStamp(latestBatch.createdAt)}
             </span>
           )}
@@ -330,7 +330,7 @@ export function VideoIdeas({
       </div>
 
       {error && (
-        <div style={{ fontSize: 12.5, color: "var(--danger)" }}>{error}</div>
+        <div style={{ fontSize: 13.5, color: "var(--danger)" }}>{error}</div>
       )}
 
       {tab === "history" && batches.length > 0 && (
@@ -370,7 +370,7 @@ export function VideoIdeas({
                     border: "none",
                     background: "transparent",
                     padding: "6px 11px",
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: active ? 600 : 500,
                     color: active ? "var(--accent-ink)" : "var(--text-secondary)",
                     cursor: "pointer",
@@ -385,7 +385,7 @@ export function VideoIdeas({
                       : formatBatchStamp(b.createdAt)}
                   </span>
                   {usedCount > 0 && (
-                    <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                    <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                       ({usedCount}/{b.ideas.length} used)
                     </span>
                   )}
@@ -441,7 +441,7 @@ export function VideoIdeas({
           </div>
         </div>
       ) : list.length === 0 ? (
-        <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
+        <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>
           Nothing saved yet. Press the bookmark on any video idea you want to keep.
         </p>
       ) : (
@@ -561,7 +561,7 @@ export function VideoIdeas({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4,
-                        fontSize: 11,
+                        fontSize: 12,
                         color: "var(--text-tertiary)",
                         marginLeft: "auto",
                       }}

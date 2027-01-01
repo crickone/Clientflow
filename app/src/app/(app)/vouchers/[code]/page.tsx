@@ -94,7 +94,7 @@ export default async function VoucherDetailPage(props: Props) {
     emailedTo: v.emailedTo ?? null,
     emailedAt: v.emailedAt ?? null,
   };
-  const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 16, padding: "10px 0", borderBottom: "1px solid var(--hairline)", fontSize: 14 };
+  const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 16, padding: "10px 0", borderBottom: "1px solid var(--hairline)", fontSize: 15 };
   const key: React.CSSProperties = { color: "var(--text-tertiary)" };
 
   return (
@@ -135,7 +135,7 @@ export default async function VoucherDetailPage(props: Props) {
             background: "var(--success-soft)",
             border: "1px solid rgba(63, 185, 80, 0.32)",
             color: "var(--success)",
-            fontSize: 13.5,
+            fontSize: 14.5,
             fontWeight: 500,
           }}
         >
@@ -152,7 +152,7 @@ export default async function VoucherDetailPage(props: Props) {
             background: "var(--danger-soft)",
             border: "1px solid rgba(248, 81, 73, 0.32)",
             color: "var(--danger)",
-            fontSize: 13.5,
+            fontSize: 14.5,
             fontWeight: 500,
           }}
         >
@@ -234,10 +234,10 @@ export default async function VoucherDetailPage(props: Props) {
             </div>
           )}
           {v.message && (
-            <p style={{ margin: "12px 0 0", fontSize: 14, color: "var(--text-secondary)", fontStyle: "italic", lineHeight: 1.6 }}>&ldquo;{v.message}&rdquo;</p>
+            <p style={{ margin: "12px 0 0", fontSize: 15, color: "var(--text-secondary)", fontStyle: "italic", lineHeight: 1.6 }}>&ldquo;{v.message}&rdquo;</p>
           )}
           {state === "expired" && (
-            <p style={{ margin: "12px 0 0", fontSize: 13, color: "#b45309" }}>This voucher&apos;s date has passed. You can still take it at a booking.</p>
+            <p style={{ margin: "12px 0 0", fontSize: 14, color: "#b45309" }}>This voucher&apos;s date has passed. You can still take it at a booking.</p>
           )}
         </Card>
       </div>
@@ -269,7 +269,7 @@ export default async function VoucherDetailPage(props: Props) {
             </div>
           )}
           {order.status === "refunded" && state !== "cancelled" && (
-            <p style={{ margin: "12px 0 0", fontSize: 13, color: "#dc2626", lineHeight: 1.55 }}>
+            <p style={{ margin: "12px 0 0", fontSize: 14, color: "#dc2626", lineHeight: 1.55 }}>
               Refunded in Stripe after part of it was used. Check it with the buyer before taking it again.
             </p>
           )}
@@ -284,7 +284,7 @@ export default async function VoucherDetailPage(props: Props) {
       <Card style={{ marginTop: 20 }}>
         <CardLabel>Uses</CardLabel>
         {uses.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)" }}>Not used yet.</p>
+          <p style={{ margin: 0, fontSize: 15, color: "var(--text-tertiary)" }}>Not used yet.</p>
         ) : (
           uses.map((u) => (
             <div key={u.id} style={row}>

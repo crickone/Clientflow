@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FileText, Globe, Image as ImageIcon, Newspaper } from "lucide-react";
 
 const HEADING: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   textTransform: "uppercase",
   letterSpacing: ".12em",
   color: "var(--text-tertiary)",
@@ -48,7 +48,7 @@ export function ScreensPanel({
             key={key}
             href={`/cms/${siteSlug}/${key}`}
             className="nav-link"
-            style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", borderRadius: 6, fontSize: 13 }}
+            style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", borderRadius: 6, fontSize: 14 }}
           >
             <Icon size={15} strokeWidth={1.75} />
             {label}
@@ -71,7 +71,7 @@ export function ScreensPanel({
                 borderRadius: 6,
                 border: "none",
                 cursor: "pointer",
-                fontSize: 13,
+                fontSize: 14,
                 background: active ? "var(--surface-2)" : "transparent",
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
               }}
@@ -85,7 +85,7 @@ export function ScreensPanel({
                   />
                 )}
               </span>
-              <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{p.path}</span>
+              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{p.path}</span>
             </button>
           );
         })}

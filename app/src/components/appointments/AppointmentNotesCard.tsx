@@ -112,7 +112,7 @@ export function AppointmentNotesCard({
               {outcomeRating != null && (
                 <span
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     fontFamily: "var(--font-mono), ui-monospace, monospace",
                     color: "var(--text-secondary)",
                     padding: "2px 7px",

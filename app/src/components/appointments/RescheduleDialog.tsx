@@ -162,7 +162,7 @@ function RescheduleForm({
           borderRadius: "var(--radius)",
           border: "1px solid var(--hairline)",
           background: "var(--surface-1)",
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-secondary)",
         }}
       >
@@ -184,7 +184,7 @@ function RescheduleForm({
         <div className={s.cardHead}>
           <span
             style={{
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 600,
               letterSpacing: "0.08em",
               textTransform: "uppercase",

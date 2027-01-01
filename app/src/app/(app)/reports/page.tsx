@@ -63,7 +63,7 @@ export default async function ReportsPage(props: Props) {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Link
               href="/payments"
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline", marginRight: 4 }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline", marginRight: 4 }}
             >
               Payments & receipts
             </Link>
@@ -142,7 +142,7 @@ export default async function ReportsPage(props: Props) {
         <h2
           style={{
             fontFamily: "var(--font-heading)",
-            fontSize: 14,
+            fontSize: 15,
             textTransform: "uppercase",
             letterSpacing: 1.4,
             color: "var(--text-secondary)",
@@ -200,7 +200,7 @@ export default async function ReportsPage(props: Props) {
                           justifyContent: "space-between",
                           padding: "6px 0",
                           borderBottom: "1px solid var(--hairline)",
-                          fontSize: 13,
+                          fontSize: 14,
                         }}
                       >
                         <Link href={`/clients/${c.clientId}`} className="mdir-name">
@@ -245,7 +245,7 @@ export default async function ReportsPage(props: Props) {
                       justifyContent: "space-between",
                       padding: "6px 0",
                       borderBottom: "1px solid var(--hairline)",
-                      fontSize: 13,
+                      fontSize: 14,
                     }}
                   >
                     <span>{t.therapy}</span>
@@ -339,7 +339,7 @@ function pct(n: number): string {
 }
 
 const subhead = {
-  fontSize: 11,
+  fontSize: 12,
   textTransform: "uppercase" as const,
   letterSpacing: 1,
   color: "var(--text-secondary)",
@@ -349,7 +349,7 @@ function Empty({ children }: { children: React.ReactNode }) {
     <div
       style={{
         color: "var(--text-secondary)",
-        fontSize: 13,
+        fontSize: 14,
         padding: "16px 0",
         fontStyle: "italic",
       }}
@@ -372,7 +372,7 @@ function BigStat({
     <div>
       <div
         style={{
-          fontSize: 11,
+          fontSize: 12,
           textTransform: "uppercase",
           letterSpacing: 0.8,
           color: "var(--text-secondary)",
@@ -384,7 +384,7 @@ function BigStat({
       <div
         style={{
           fontFamily: "var(--font-heading)",
-          fontSize: 22,
+          fontSize: 23,
           color: "var(--text-primary)",
         }}
       >
@@ -393,7 +393,7 @@ function BigStat({
       {detail && (
         <div
           style={{
-            fontSize: 11,
+            fontSize: 12,
             color: "var(--text-secondary)",
             marginTop: 2,
           }}
@@ -412,14 +412,14 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
       <div
         style={{
           fontFamily: "var(--font-heading)",
-          fontSize: 24,
+          fontSize: 25,
           textTransform: "uppercase",
           color: "var(--text-primary)",
         }}
       >
         {value}
       </div>
-      {detail && <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 4 }}>{detail}</div>}
+      {detail && <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 4 }}>{detail}</div>}
     </Card>
   );
 }

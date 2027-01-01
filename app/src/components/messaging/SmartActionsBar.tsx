@@ -60,7 +60,7 @@ const fieldInputStyle: React.CSSProperties = {
   background: "var(--surface-1)",
   color: "var(--text-primary)",
   padding: "5px 8px",
-  fontSize: 12.5,
+  fontSize: 13.5,
   width: "100%",
   minWidth: 0,
 };
@@ -320,7 +320,7 @@ export function SmartActionsBar({
             display: "inline-flex",
             alignItems: "center",
             gap: 4,
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: 600,
             color: "var(--text-tertiary)",
             marginRight: 2,
@@ -360,7 +360,7 @@ export function SmartActionsBar({
                   border: "none",
                   background: "transparent",
                   color: "var(--text-primary)",
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 500,
                   cursor: "pointer",
                 }}
@@ -419,7 +419,7 @@ export function SmartActionsBar({
         >
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
             <div style={{ display: "grid", gap: 2 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 {activeAction.kind === "book"
                   ? "Quick-book appointment"
                   : activeAction.kind === "reschedule"
@@ -428,7 +428,7 @@ export function SmartActionsBar({
                       ? "Cancel appointment"
                       : "Confirm upcoming appointment"}
               </span>
-              <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{activeAction.reason}</span>
+              <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{activeAction.reason}</span>
             </div>
             <button
               type="button"
@@ -448,7 +448,7 @@ export function SmartActionsBar({
 
           {activeAction.kind === "book" && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
-              <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+              <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                 Treatment
                 <select
                   value={therapyId}
@@ -469,7 +469,7 @@ export function SmartActionsBar({
                 </select>
               </label>
 
-              <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+              <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                 Date
                 <input
                   type="date"
@@ -480,7 +480,7 @@ export function SmartActionsBar({
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+              <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                 Time
                 <input
                   type="time"
@@ -490,7 +490,7 @@ export function SmartActionsBar({
                 />
               </label>
 
-              <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+              <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                 Payment
                 <select
                   value={paymentMode}
@@ -514,7 +514,7 @@ export function SmartActionsBar({
           {activeAction.kind === "reschedule" && (
             <div style={{ display: "grid", gap: 8 }}>
               {data.upcoming.length > 1 && (
-                <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+                <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                   Appointment to move
                   <select
                     value={appointmentId}
@@ -530,13 +530,13 @@ export function SmartActionsBar({
                 </label>
               )}
               {data.upcoming.length === 1 && (
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
                   Moving <strong>{data.upcoming[0].therapyNames}</strong> from{" "}
                   {formatShortDay(data.upcoming[0].date)} at {data.upcoming[0].startTime}
                 </div>
               )}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+                <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                   New date
                   <input
                     type="date"
@@ -546,7 +546,7 @@ export function SmartActionsBar({
                     style={fieldInputStyle}
                   />
                 </label>
-                <label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--text-tertiary)" }}>
+                <label style={{ display: "grid", gap: 3, fontSize: 12, color: "var(--text-tertiary)" }}>
                   New time
                   <input
                     type="time"
@@ -560,7 +560,7 @@ export function SmartActionsBar({
           )}
 
           {(activeAction.kind === "cancel" || activeAction.kind === "confirm") && (
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
               {activeAction.therapyName || "Appointment"} on{" "}
               <strong>{activeAction.currentDate ? formatShortDay(activeAction.currentDate) : ""}</strong> at{" "}
               <strong>{activeAction.currentStartTime}</strong>
@@ -570,7 +570,7 @@ export function SmartActionsBar({
           {/* Live availability indicator + nearest free time chips */}
           {(activeAction.kind === "book" || activeAction.kind === "reschedule") && (
             <div style={{ display: "grid", gap: 6 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, flexWrap: "wrap" }}>
                 {checkingSlot ? (
                   <span style={{ color: "var(--text-tertiary)" }}>Checking diary availability…</span>
                 ) : slotCheck?.available ? (
@@ -586,7 +586,7 @@ export function SmartActionsBar({
 
               {slotCheck && !slotCheck.available && slotCheck.nearestFreeSlots.length > 0 && (
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>Free times:</span>
+                  <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Free times:</span>
                   {slotCheck.nearestFreeSlots.map((t) => (
                     <button
                       key={t}
@@ -598,7 +598,7 @@ export function SmartActionsBar({
                         background: startTime === t ? "var(--accent)" : "var(--surface-2)",
                         color: startTime === t ? "var(--accent-contrast)" : "var(--text-primary)",
                         padding: "2px 8px",
-                        fontSize: 11.5,
+                        fontSize: 12.5,
                         fontWeight: 500,
                         cursor: "pointer",
                       }}
@@ -614,7 +614,7 @@ export function SmartActionsBar({
           {/* Footer: confirmation reply toggle + Execute button */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
             {onDraftReply ? (
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)", cursor: "pointer" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={dropReply}

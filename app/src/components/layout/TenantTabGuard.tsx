@@ -126,14 +126,14 @@ export function TenantTabGuard({ tenantId }: { tenantId: number | null }) {
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <AlertTriangle size={18} style={{ color: "var(--warning)", flexShrink: 0 }} />
-          <h2 id="tenant-stale-title" style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
+          <h2 id="tenant-stale-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
             This tab is on a different account
           </h2>
         </div>
-        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: "var(--text-secondary)" }}>
+        <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.6, color: "var(--text-secondary)" }}>
           {stale}
         </p>
-        <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6, color: "var(--text-tertiary)" }}>
+        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6, color: "var(--text-tertiary)" }}>
           Nothing was changed. Your work is safe in the account it belongs to.
         </p>
         <div style={{ display: "flex", gap: 10 }}>

@@ -30,7 +30,7 @@ const selectStyle: CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   fontFamily: "inherit",
 };
 
@@ -161,7 +161,7 @@ export function LeadFollowUpsCard({
       {calls.length > 0 && (
         <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
           {calls.slice(0, 5).map((c) => (
-            <li key={c.id} style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <li key={c.id} style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
               {callLine(c)} <span style={{ color: "var(--text-tertiary)" }}>· {relativeTime(c.createdAt)}</span>
             </li>
           ))}

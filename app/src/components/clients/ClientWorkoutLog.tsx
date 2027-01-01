@@ -55,7 +55,7 @@ export function ClientWorkoutLog({
         </div>
         <div className="bs-tile">
           <span className="bs-tile-label">Last workout</span>
-          <span className="bs-tile-value" style={{ fontSize: 15 }}>{last ? day(last.finishedAt!) : "-"}</span>
+          <span className="bs-tile-value" style={{ fontSize: 16 }}>{last ? day(last.finishedAt!) : "-"}</span>
         </div>
       </div>
       {open && (

@@ -99,13 +99,13 @@ export function TriggerEditor({
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div style={{ ...card, flexDirection: "row", alignItems: "center", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
             Trigger status
           </span>
           {comingSoon && <ComingSoonBadge />}
         </div>
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
             {comingSoon ? "Not available yet" : enabled ? "Active" : "Inactive"}
           </span>
           <Switch on={enabled} onClick={() => setEnabled((v) => !v)} disabled={comingSoon} />
@@ -116,10 +116,10 @@ export function TriggerEditor({
           toggle is disabled + labelled honestly rather than silently inert. */}
       <div style={{ ...card, flexDirection: "row", alignItems: "center", gap: 16, opacity: 0.7 }}>
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
-            External automation (Zapier) <span style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>· Coming soon</span>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+            External automation (Zapier) <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>· Coming soon</span>
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, marginTop: 3 }}>
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.5, marginTop: 3 }}>
             Outbound Zapier webhooks aren't connected yet — this toggle won't do anything until they are.
           </div>
         </div>
@@ -129,14 +129,14 @@ export function TriggerEditor({
       {/* Name */}
       <div style={card}>
         <Label>Name</Label>
-        <div style={{ padding: "12px 14px", borderRadius: "var(--radius)", background: "var(--surface-2)", border: "1px solid var(--hairline)", textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--text-primary)", fontSize: 14 }}>
+        <div style={{ padding: "12px 14px", borderRadius: "var(--radius)", background: "var(--surface-2)", border: "1px solid var(--hairline)", textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--text-primary)", fontSize: 15 }}>
           {initial.label}
         </div>
       </div>
 
       {initial.flow && !comingSoon && (
         <div style={card}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>When it runs</div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>When it runs</div>
           {initial.flow.columnStarted && (
             <div>
               <Label htmlFor="flow-start">Starts when a lead enters</Label>
@@ -203,8 +203,8 @@ export function TriggerEditor({
       {/* Message series */}
       {comingSoon ? (
         <div style={card}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Nothing to configure here yet</div>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Nothing to configure here yet</div>
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.6 }}>
             This trigger isn&apos;t wired up to send anything yet — no message series exists for it today, so
             there&apos;s nothing to write or schedule here. We&apos;ll open up sending for &ldquo;{initial.label}&rdquo; in a
             future update.
@@ -326,7 +326,7 @@ function MessageCard({
   return (
     <div style={card}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <div style={{ fontSize: 12.5, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+        <div style={{ fontSize: 13.5, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
           Message {index + 1}
         </div>
         <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 12 }}>
@@ -344,7 +344,7 @@ function MessageCard({
               background: "var(--surface-2)",
               color: "var(--text-secondary)",
               cursor: "pointer",
-              fontSize: 12.5,
+              fontSize: 13.5,
               fontWeight: 500,
             }}
           >
@@ -353,7 +353,7 @@ function MessageCard({
             {historyCount > 0 && (
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   fontFamily: "var(--font-mono), monospace",
                   padding: "0 6px",
                   borderRadius: 999,
@@ -366,7 +366,7 @@ function MessageCard({
             )}
           </button>
           {canRemove && (
-            <button type="button" onClick={onRemove} aria-label="Remove message" style={{ background: "transparent", border: "none", color: "#f87171", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5 }}>
+            <button type="button" onClick={onRemove} aria-label="Remove message" style={{ background: "transparent", border: "none", color: "#f87171", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13.5 }}>
               <Trash2 size={14} /> Remove
             </button>
           )}
@@ -376,8 +376,8 @@ function MessageCard({
       {/* channel */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>Notifications</div>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>What type of notification do you want to send?</div>
+          <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>Notifications</div>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>What type of notification do you want to send?</div>
         </div>
         <div style={{ marginLeft: "auto", display: "inline-flex", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
           {(["email", "whatsapp", "push", "chat"] as Channel[]).filter((c) => c !== "whatsapp" || liveChannels.includes(c)).map((c) => {
@@ -399,7 +399,7 @@ function MessageCard({
                   padding: "8px 18px",
                   border: "none",
                   cursor: live ? "pointer" : "not-allowed",
-                  fontSize: 13,
+                  fontSize: 14,
                   background: selected ? "var(--accent)" : "transparent",
                   // The accent is white in the dark theme: its own ink, not a fixed white.
                   color: selected ? "var(--accent-contrast)" : live ? "var(--text-secondary)" : "var(--text-tertiary)",
@@ -424,16 +424,16 @@ function MessageCard({
 
       <div>
         <Label htmlFor={`tpl-${index}`} srOnly>Template</Label>
-        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginBottom: 6 }}>
+        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginBottom: 6 }}>
           Personalise with short-codes: {SHORTCODES.map((s) => <code key={s} style={codeTag}>{s}</code>)}
         </div>
         <Textarea id={`tpl-${index}`} value={message.template} onChange={(e) => onPatch({ template: e.target.value })} rows={6} placeholder="Template" />
         {message.template.trim() && (
           <div style={{ marginTop: 8, padding: "10px 12px", border: "1px dashed var(--hairline)", borderRadius: "var(--radius)", background: "var(--surface-2)" }}>
-            <div style={{ fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 4 }}>
+            <div style={{ fontSize: 11.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 4 }}>
               Preview (example client)
             </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+            <div style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
               {applyShortcodes(message.template, {
                 firstName: "Aoife",
                 lastName: "Brennan",
@@ -456,7 +456,7 @@ function MessageCard({
         <div>
           <Label htmlFor={`interest-${index}`}>Only for leads interested in</Label>
           <Input id={`interest-${index}`} value={message.matchInterest ?? ""} onChange={(e) => onPatch({ matchInterest: e.target.value })} placeholder="Everyone" />
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6 }}>
             Leave empty for everyone. Words separated by commas, matched against what the lead asked about (for example: hbot, hyperbaric). Type other for the version everyone else gets at the same time.
           </div>
         </div>
@@ -479,7 +479,7 @@ function MessageCard({
         {message.attachmentFilename ? (
           <div style={{ display: "flex", alignItems: "center", gap: 12, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: "10px 12px" }}>
             <FileText size={20} style={{ color: "var(--accent-ink)" }} />
-            <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {message.attachmentOriginal ?? message.attachmentFilename}
             </span>
             <button onClick={() => onPatch({ attachmentFilename: null, attachmentOriginal: null })} aria-label="Remove file" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
@@ -496,7 +496,7 @@ function MessageCard({
       {/* timing — live only for triggers that queue their messages (the nurture sequence); every other trigger sends immediately today (Theme D1) */}
       <div>
         {beforeCall && index === 0 ? (
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Sent when the call is booked.</div>
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>Sent when the call is booked.</div>
         ) : (
           <>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, opacity: delaysLive ? 1 : 0.55 }}>
@@ -521,7 +521,7 @@ function MessageCard({
               value={message.delayUnit}
               disabled={!delaysLive}
               onChange={(e) => onPatch({ delayUnit: e.target.value as MessageInput["delayUnit"] })}
-              style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: 13, cursor: delaysLive ? "pointer" : "not-allowed" }}
+              style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: 14, cursor: delaysLive ? "pointer" : "not-allowed" }}
             >
               <option value="minutes">Minutes</option>
               <option value="hours">Hours</option>
@@ -529,7 +529,7 @@ function MessageCard({
             </select>
           </div>
         </div>
-        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>
+        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6 }}>
           {delaysLive
             ? beforeCall
               ? "Counted back from the call. A reminder that sending hours would push past the call is not sent."
@@ -549,7 +549,7 @@ function MessageCard({
           <Button variant="ghost" size="sm" disabled title="Test sending is not available for this trigger yet">
             Send test
           </Button>
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6 }}>
             Test sends are not available for this trigger yet.
           </div>
         </div>
@@ -575,12 +575,12 @@ const flowSelect: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };
-const flowHint: React.CSSProperties = { fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 };
+const flowHint: React.CSSProperties = { fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 6, lineHeight: 1.5 };
 const codeTag: React.CSSProperties = {
   fontFamily: "var(--font-mono), monospace",
-  fontSize: 11,
+  fontSize: 12,
   background: "var(--surface-2)",
   padding: "1px 6px",
   borderRadius: 4,

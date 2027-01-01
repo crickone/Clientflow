@@ -283,10 +283,10 @@ export default async function RootLayout({
                     <div style={{ marginBottom: 14, color: "var(--text-tertiary)" }} aria-hidden>
                       <Clock3 size={40} strokeWidth={1.5} />
                     </div>
-                    <h1 style={{ fontSize: 20, margin: "0 0 8px", fontFamily: "var(--font-heading), sans-serif" }}>
+                    <h1 style={{ fontSize: 21, margin: "0 0 8px", fontFamily: "var(--font-heading), sans-serif" }}>
                       {clientBusiness} is temporarily unavailable
                     </h1>
-                    <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55, margin: 0 }}>
+                    <p style={{ color: "var(--text-secondary)", fontSize: 15.5, lineHeight: 1.55, margin: 0 }}>
                       The app is paused right now. Please check back soon, or contact {clientBusiness} directly if you
                       need anything in the meantime.
                     </p>
@@ -340,10 +340,10 @@ export default async function RootLayout({
                   }}
                 >
                   <div style={{ maxWidth: 340 }}>
-                    <h1 style={{ fontSize: 20, margin: "0 0 8px", fontFamily: "var(--font-heading), sans-serif" }}>
+                    <h1 style={{ fontSize: 21, margin: "0 0 8px", fontFamily: "var(--font-heading), sans-serif" }}>
                       {clientBusiness || "Client app"} is unavailable
                     </h1>
-                    <p style={{ color: "var(--text-secondary)", fontSize: 14.5, lineHeight: 1.55, margin: 0 }}>
+                    <p style={{ color: "var(--text-secondary)", fontSize: 15.5, lineHeight: 1.55, margin: 0 }}>
                       The member app is currently switched off for this business. Please contact{" "}
                       {clientBusiness || "the team"} directly if you need help.
                     </p>

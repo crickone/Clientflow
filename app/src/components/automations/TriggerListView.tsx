@@ -56,10 +56,10 @@ function TriggerRowItem({ trigger }: { trigger: TriggerRow }) {
     <div style={{ ...row, opacity: pending ? 0.7 : 1 }}>
       <button onClick={open} style={{ textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{trigger.label}</div>
+          <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{trigger.label}</div>
           {comingSoon && <ComingSoonBadge />}
         </div>
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           {comingSoon
             ? "Not wired up to send yet."
             : trigger.messageCount > 0
@@ -73,7 +73,7 @@ function TriggerRowItem({ trigger }: { trigger: TriggerRow }) {
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button
           onClick={open}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 32, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: 13 }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 32, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: 14 }}
         >
           {comingSoon ? "View" : "Edit"} <ChevronRight size={14} />
         </button>
@@ -115,7 +115,7 @@ export function ComingSoonBadge() {
       style={{
         display: "inline-flex",
         alignItems: "center",
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: 600,
         letterSpacing: "0.04em",
         textTransform: "uppercase",
@@ -158,11 +158,11 @@ const row: React.CSSProperties = {
   padding: "14px 18px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",

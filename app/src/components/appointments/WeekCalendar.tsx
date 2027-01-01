@@ -314,7 +314,7 @@ export function WeekCalendar({
               >
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     letterSpacing: "0.12em",
                     textTransform: "uppercase",
                     color: isToday ? "var(--accent-ink)" : "var(--text-tertiary)",
@@ -326,7 +326,7 @@ export function WeekCalendar({
                 <div
                   style={{
                     fontFamily: "var(--font-heading)",
-                    fontSize: 20,
+                    fontSize: 21,
                     lineHeight: 1.15,
                     color: isToday ? "var(--accent)" : "var(--text-primary)",
                   }}
@@ -385,7 +385,7 @@ export function WeekCalendar({
                     position: "absolute",
                     top: top - 6,
                     right: 6,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: "var(--font-mono), ui-monospace, monospace",
                     color: "var(--text-tertiary)",
                     letterSpacing: "0.02em",
@@ -487,7 +487,7 @@ export function WeekCalendar({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      fontSize: 10,
+                      fontSize: 11,
                       textTransform: "uppercase",
                       letterSpacing: "0.1em",
                       color: "var(--text-tertiary)",

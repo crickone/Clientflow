@@ -292,7 +292,7 @@ function Runway({ todayIso, radar }: { todayIso: string; radar: RadarSuggestion[
                   borderRadius: 5,
                   background: tint.bg,
                   border: `1px solid ${tint.border}`,
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   color: "var(--text-tertiary)",
                   whiteSpace: "nowrap",
                 }}
@@ -326,7 +326,7 @@ function Runway({ todayIso, radar }: { todayIso: string; radar: RadarSuggestion[
           display: "flex",
           justifyContent: "space-between",
           marginTop: 8,
-          fontSize: 11.5,
+          fontSize: 12.5,
           color: "var(--text-tertiary)",
         }}
       >
@@ -356,7 +356,7 @@ function Countdown({ daysAway }: { daysAway: number }) {
         <div
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 20,
+            fontSize: 21,
             letterSpacing: "-0.01em",
             color: colour,
             lineHeight: 1,
@@ -370,7 +370,7 @@ function Countdown({ daysAway }: { daysAway: number }) {
           <div
             style={{
               fontFamily: "var(--font-heading), sans-serif",
-              fontSize: 42,
+              fontSize: 43,
               lineHeight: 0.9,
               letterSpacing: "-0.02em",
               color: colour,
@@ -381,7 +381,7 @@ function Countdown({ daysAway }: { daysAway: number }) {
           </div>
           <div
             style={{
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: "var(--text-tertiary)",
               marginTop: 7,
             }}
@@ -415,7 +415,7 @@ function ComingUpRail({ radar, todayIso: pageToday }: { radar: RadarSuggestion[]
         <h2 className="szn-rail-title">
           <Radar size={15} aria-hidden /> Coming up
         </h2>
-        <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "12px 0 0", lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: "12px 0 0", lineHeight: 1.5 }}>
           Nothing on the radar in the next 60 days. Browse the year below for what&apos;s further out.
         </p>
       </Card>
@@ -442,7 +442,7 @@ function ComingUpRail({ radar, todayIso: pageToday }: { radar: RadarSuggestion[]
         <div style={{ flex: "1 1 260px", minWidth: 0 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-tertiary)",
               marginBottom: 7,
             }}
@@ -451,13 +451,13 @@ function ComingUpRail({ radar, todayIso: pageToday }: { radar: RadarSuggestion[]
             <span style={{ color: "var(--text-tertiary)", opacity: 0.5 }}>{" / "}</span>
             {fmtIsoLong(lead.dateIso)}
           </div>
-          <div style={{ fontSize: 17, fontWeight: 600, color: "var(--text-primary)", lineHeight: 1.25 }}>
+          <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", lineHeight: 1.25 }}>
             {lead.suggestionName}
           </div>
           <p
             style={{
               margin: "6px 0 0",
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-secondary)",
               lineHeight: 1.55,
               maxWidth: "68ch",
@@ -477,7 +477,7 @@ function ComingUpRail({ radar, todayIso: pageToday }: { radar: RadarSuggestion[]
         <div style={{ marginTop: 20, borderTop: "1px solid var(--hairline)", paddingTop: 14 }}>
           <div
             style={{
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: "var(--text-tertiary)",
               marginBottom: 10,
             }}
@@ -494,14 +494,14 @@ function ComingUpRail({ radar, todayIso: pageToday }: { radar: RadarSuggestion[]
                       flexShrink: 0,
                       width: 92,
                       textAlign: "center",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: tint.fg,
                       fontVariantNumeric: "tabular-nums",
                     }}
                   >
                     {fmtIso(r.dateIso)}
                   </span>
-                  <span style={{ flex: "1 1 240px", minWidth: 0, fontSize: 13, color: "var(--text-secondary)" }}>
+                  <span style={{ flex: "1 1 240px", minWidth: 0, fontSize: 14, color: "var(--text-secondary)" }}>
                     <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{r.suggestionName}</span>
                     <span style={{ color: "var(--text-tertiary)" }}>
                       {" · "}

@@ -120,7 +120,7 @@ function TherapyRow({
             style={{
               color: "var(--text-primary)",
               fontWeight: 500,
-              fontSize: 15,
+              fontSize: 16,
             }}
           >
             {therapy.name}
@@ -130,7 +130,7 @@ function TherapyRow({
         <div
           style={{
             color: "var(--text-tertiary)",
-            fontSize: 12,
+            fontSize: 13,
             marginTop: 4,
           }}
         >
@@ -459,7 +459,7 @@ function TherapyForm({
         style={{ display: "flex", flexDirection: "column", gap: 14, borderTop: "1px solid var(--hairline)", paddingTop: 14 }}
       >
         <div>
-          <div id="booking-times-title" style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+          <div id="booking-times-title" style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
             Booking times
           </div>
           <div style={{ ...hintStyle, marginTop: 4 }}>When this treatment can start, and the gap before the next one.</div>
@@ -527,7 +527,7 @@ function TherapyForm({
             {gapProblem ?? gapLine}
           </div>
         </div>
-        {lastLine && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{lastLine}</div>}
+        {lastLine && <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>{lastLine}</div>}
       </section>
       <div>
         <Label htmlFor="staffing">Who it needs</Label>
@@ -557,7 +557,7 @@ function TherapyForm({
           checked={v.isActive}
           onChange={(e) => set("isActive", e.target.checked)}
         />
-        <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+        <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>
           Active (available for booking)
         </span>
       </label>

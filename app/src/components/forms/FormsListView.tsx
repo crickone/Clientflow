@@ -74,7 +74,7 @@ export function FormsListView({ type, meta, forms }: { type: FormType; meta: For
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {forms.length} {forms.length === 1 ? "form" : "forms"}
         </span>
         <Button style={{ marginLeft: "auto" }} onClick={() => router.push(`/forms/${type}/new`)}>
@@ -191,8 +191,8 @@ function FormRowItem({
   return (
     <div style={{ ...rowStyle(cols), opacity: pending ? 0.7 : 1 }}>
       <button onClick={onEdit} style={{ textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, minWidth: 0 }}>
-        <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{form.title || `Untitled ${meta.label}`}</div>
-        {meta.kind !== "terms" && <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{form.questionCount} question{form.questionCount === 1 ? "" : "s"}</div>}
+        <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{form.title || `Untitled ${meta.label}`}</div>
+        {meta.kind !== "terms" && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{form.questionCount} question{form.questionCount === 1 ? "" : "s"}</div>}
       </button>
 
       {isContact ? (
@@ -204,7 +204,7 @@ function FormRowItem({
             <Switch on={trigger} onClick={toggleTrigger} disabled={pending} />
           </div>
           <div>
-            <button onClick={copyLink} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--accent-ink)", cursor: "pointer", fontSize: 13 }}>
+            <button onClick={copyLink} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--accent-ink)", cursor: "pointer", fontSize: 14 }}>
               <Link2 size={14} /> Copy link
             </button>
           </div>
@@ -221,11 +221,11 @@ function FormRowItem({
           </div>
           <div style={cellMuted}>
             <div>{d.day}</div>
-            <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{d.time}</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{d.time}</div>
           </div>
           <div style={cellMuted}>
             <div>{u.day}</div>
-            <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{u.time}</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{u.time}</div>
           </div>
         </>
       )}
@@ -262,12 +262,12 @@ function RowMenu({ onEdit, onDuplicate, onDelete, disabled }: { onEdit: () => vo
 }
 
 function rowStyle(cols: string): React.CSSProperties {
-  return { display: "grid", gridTemplateColumns: cols, gap: 12, padding: "13px 16px", borderBottom: "1px solid var(--hairline)", alignItems: "center", fontSize: 13 };
+  return { display: "grid", gridTemplateColumns: cols, gap: 12, padding: "13px 16px", borderBottom: "1px solid var(--hairline)", alignItems: "center", fontSize: 14 };
 }
 const headRow: React.CSSProperties = {
   background: "transparent",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 500,
   color: "var(--text-tertiary)",
 };
-const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };
+const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 13.5 };

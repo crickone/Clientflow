@@ -99,7 +99,7 @@ function UserRow({
           alignItems: "center",
           justifyContent: "center",
           color: "var(--text-primary)",
-          fontSize: 14,
+          fontSize: 15,
           fontWeight: 500,
           flexShrink: 0,
         }}
@@ -112,7 +112,7 @@ function UserRow({
             style={{
               color: "var(--text-primary)",
               fontWeight: 500,
-              fontSize: 15,
+              fontSize: 16,
             }}
           >
             {user.name || user.email}
@@ -133,7 +133,7 @@ function UserRow({
         <div
           style={{
             color: "var(--text-tertiary)",
-            fontSize: 12,
+            fontSize: 13,
             marginTop: 4,
           }}
         >
@@ -304,7 +304,7 @@ function NewUserButton() {
       <DialogContent title={inviteLink ? "Share this invite link" : "Add user to this clinic"}>
         {inviteLink ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+            <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>
               The account was created, but email isn&apos;t set up for this business yet, so the invite
               couldn&apos;t be sent. Copy this link and send it to them (WhatsApp, text, etc.) — it lets
               them set their own password. It expires in 7 days.
@@ -320,7 +320,7 @@ function NewUserButton() {
                 Copy
               </Button>
             </div>
-            <p style={{ margin: 0, fontSize: 12, color: "var(--text-tertiary)" }}>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>
               Set up email in Settings → Email to send (and re-send) invites automatically.
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
@@ -351,7 +351,7 @@ function NewUserButton() {
               autoFocus
               disabled={pending}
             />
-            <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+            <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
               {checking
                 ? "Checking…"
                 : alreadyMember
@@ -406,7 +406,7 @@ function NewUserButton() {
                     placeholder="Temporary password"
                     disabled={pending}
                   />
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
                     They&apos;ll be required to change this on first sign-in.
                   </div>
                 </div>
@@ -476,10 +476,10 @@ function ModeRadio({
         style={{ marginTop: 2 }}
       />
       <span>
-        <span style={{ display: "block", color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>
+        <span style={{ display: "block", color: "var(--text-primary)", fontSize: 15, fontWeight: 500 }}>
           {title}
         </span>
-        <span style={{ display: "block", color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+        <span style={{ display: "block", color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>
           {desc}
         </span>
       </span>
@@ -554,7 +554,7 @@ function EditUserDialog({ user, isMe }: { user: UserRow; isMe: boolean }) {
               error={emailError}
             />
             <FieldError message={emailError} />
-            <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+            <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
               This is their sign-in email. Changing it updates how they log in
               to <strong>all</strong> of their accounts, not just this one.
             </div>
@@ -568,7 +568,7 @@ function EditUserDialog({ user, isMe }: { user: UserRow; isMe: boolean }) {
               disabled
               readOnly
             />
-            <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+            <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
               Name is part of the person&apos;s account and shared across
               their clinics — managed on their profile, not here.
             </div>
@@ -583,7 +583,7 @@ function EditUserDialog({ user, isMe }: { user: UserRow; isMe: boolean }) {
               alignItems: "center",
               gap: 8,
               color: "var(--text-secondary)",
-              fontSize: 14,
+              fontSize: 15,
             }}
           >
             <input
@@ -600,7 +600,7 @@ function EditUserDialog({ user, isMe }: { user: UserRow; isMe: boolean }) {
                 background: "rgba(217, 119, 6, 0.08)",
                 border: "1px solid rgba(217, 119, 6, 0.3)",
                 color: "#92400e",
-                fontSize: 12,
+                fontSize: 13,
                 padding: "8px 12px",
                 borderRadius: "var(--radius)",
               }}
@@ -739,7 +739,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                 borderRadius: "var(--radius)",
                 border: "1px solid color-mix(in srgb, var(--success, #22c55e) 40%, var(--hairline))",
                 background: "color-mix(in srgb, var(--success, #22c55e) 8%, var(--surface-2))",
-                fontSize: 13.5,
+                fontSize: 14.5,
                 lineHeight: 1.5,
               }}
             >
@@ -812,7 +812,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                 borderRadius: "var(--radius)",
                 border: "1px solid var(--hairline)",
                 background: "var(--surface-2)",
-                fontSize: 13.5,
+                fontSize: 14.5,
                 color: "var(--text-secondary)",
                 lineHeight: 1.5,
               }}
@@ -825,7 +825,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                   readOnly
                   value={saved.resetLink}
                   onFocus={(e) => e.currentTarget.select()}
-                  style={{ flex: 1, fontSize: 12.5 }}
+                  style={{ flex: 1, fontSize: 13.5 }}
                 />
                 <Button
                   type="button"
@@ -864,7 +864,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
             ) : (
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                   lineHeight: 1.5,
                   padding: "10px 12px",
@@ -886,7 +886,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                   border: "1px solid rgba(220, 38, 38, 0.35)",
                   background: "rgba(220, 38, 38, 0.08)",
                   color: "#ef4444",
-                  fontSize: 13,
+                  fontSize: 14,
                   lineHeight: 1.45,
                 }}
               >
@@ -925,7 +925,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                       Suggest
                     </Button>
                   </div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
                     Works across all businesses they belong to. Existing sessions will be signed out.
                   </div>
                 </div>
@@ -935,7 +935,7 @@ function ResetPasswordDialog({ user, loginUrl }: { user: UserRow; loginUrl?: str
                     alignItems: "center",
                     gap: 8,
                     color: "var(--text-secondary)",
-                    fontSize: 13.5,
+                    fontSize: 14.5,
                   }}
                 >
                   <input
@@ -1016,7 +1016,7 @@ function RemoveMemberButton({
         </DialogTrigger>
       </Tooltip>
       <DialogContent title="Remove from clinic" description={user.email} width={420}>
-        <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.5 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}>
           This revokes <strong>{user.name || user.email}</strong>&apos;s access to
           this clinic and signs them out of it. Their account and any other clinics
           they belong to are unaffected — you can add them back later.
@@ -1057,7 +1057,7 @@ function RoleSelect({
         borderRadius: "var(--radius)",
         padding: "10px 14px",
         color: "var(--text-primary)",
-        fontSize: 14,
+        fontSize: 15,
         outline: "none",
         fontFamily: "inherit",
       }}

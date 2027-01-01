@@ -26,8 +26,8 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
   const { counts, rows, total } = flowActivity(triggerKey, { status, limit: 200 });
   const stat = (label: string, n: number) => (
     <div style={{ display: "grid", gap: 2 }}>
-      <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{label}</span>
-      <span style={{ fontSize: 22, fontWeight: 600, color: "var(--text-primary)" }}>{n}</span>
+      <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{label}</span>
+      <span style={{ fontSize: 23, fontWeight: 600, color: "var(--text-primary)" }}>{n}</span>
     </div>
   );
   return (
@@ -51,7 +51,7 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
               style={{
                 padding: "7px 14px",
                 borderRadius: 999,
-                fontSize: 13,
+                fontSize: 14,
                 border: `1px solid ${on ? "var(--text-primary)" : "var(--hairline-strong)"}`,
                 color: on ? "var(--text-primary)" : "var(--text-secondary)",
                 textDecoration: "none",
@@ -64,7 +64,7 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
       </nav>
 
       {rows.length === 0 ? (
-        <Card style={{ padding: 24, color: "var(--text-tertiary)", fontSize: 14 }}>
+        <Card style={{ padding: 24, color: "var(--text-tertiary)", fontSize: 15 }}>
           {counts.entered === 0 ? "Nobody has entered this follow-up yet. People appear here as soon as they do." : "Nobody matches this filter."}
         </Card>
       ) : (
@@ -101,7 +101,7 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
                     </td>
                     <td className="dt-nowrap">
                       {r.progress.sent} of {r.progress.messages} sent
-                      {r.progress.failed > 0 && <span style={{ color: "var(--danger, #e5484d)", fontSize: 12, marginLeft: 8 }}>{r.progress.failed} failed</span>}
+                      {r.progress.failed > 0 && <span style={{ color: "var(--danger, #e5484d)", fontSize: 13, marginLeft: 8 }}>{r.progress.failed} failed</span>}
                     </td>
                     <td className="dt-nowrap">{r.progress.lastSentAt ? fmtWhen(r.progress.lastSentAt) : "None yet"}</td>
                     <td className="dt-nowrap">
@@ -118,7 +118,7 @@ export function FlowActivity({ triggerKey, status }: { triggerKey: string; statu
             </tbody>
           </table>
           {total > rows.length && (
-            <div style={{ padding: "10px var(--dt-pad-x)", fontSize: 12.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)" }}>
+            <div style={{ padding: "10px var(--dt-pad-x)", fontSize: 13.5, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)" }}>
               Showing the newest {rows.length} of {total}.
             </div>
           )}

@@ -47,7 +47,7 @@ export const DropdownMenuItem = React.forwardRef<
       gap: 10,
       padding: "8px 10px",
       borderRadius: "var(--radius-sm)",
-      fontSize: 13,
+      fontSize: 14,
       color: destructive ? "#f87171" : "var(--text-secondary)",
       cursor: "pointer",
       outline: "none",
@@ -64,7 +64,7 @@ export const DropdownMenuLabel = ({ children }: { children: React.ReactNode }) =
     style={{
       padding: "6px 10px 6px",
       fontFamily: "inherit",
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: 500,
       letterSpacing: "-0.004em",
       textTransform: "none",

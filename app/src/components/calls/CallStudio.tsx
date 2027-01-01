@@ -1301,7 +1301,7 @@ export function CallStudio({
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
                     placeholder="Enter your name"
-                    style={{ minHeight: 38, padding: "8px 12px", fontSize: 13.5 }}
+                    style={{ minHeight: 38, padding: "8px 12px", fontSize: 14.5 }}
                   />
                 </div>
               )}
@@ -1404,7 +1404,7 @@ export function CallStudio({
                     value={chatDraft}
                     onChange={(e) => setChatDraft(e.target.value)}
                     placeholder="Send a message..."
-                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 13 }}
+                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 14 }}
                   />
                   <Button type="submit" size="icon" variant="outline" aria-label="Send message">
                     <Send size={13} />
@@ -1483,7 +1483,7 @@ export function CallStudio({
               <Input
                 readOnly
                 value={roomCode ? `${typeof window !== "undefined" ? window.location.origin : ""}/meet/${roomCode}` : ""}
-                style={{ minHeight: 38, padding: "8px 12px", fontSize: 13 }}
+                style={{ minHeight: 38, padding: "8px 12px", fontSize: 14 }}
               />
               <Button type="button" variant="outline" onClick={copyJoinLink} style={{ minHeight: 38 }}>
                 {copiedLink ? <Check size={14} /> : <Copy size={14} />}
@@ -1518,8 +1518,8 @@ export function CallStudio({
                           }}
                         >
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t.name}</div>
-                            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{t.email}</div>
+                            <div style={{ fontSize: 14.5, fontWeight: 500 }}>{t.name}</div>
+                            <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{t.email}</div>
                           </div>
                           {active && <Check size={14} />}
                         </button>
@@ -1536,7 +1536,7 @@ export function CallStudio({
                   value={customInviteEmail}
                   onChange={(e) => setCustomInviteEmail(e.target.value)}
                   placeholder="name@company.ie (comma-separated for multiple)"
-                  style={{ minHeight: 38, padding: "8px 12px", fontSize: 13.5 }}
+                  style={{ minHeight: 38, padding: "8px 12px", fontSize: 14.5 }}
                 />
               </div>
 

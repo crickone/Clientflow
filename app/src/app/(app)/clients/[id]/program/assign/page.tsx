@@ -48,14 +48,14 @@ export default async function AssignProgramPage(props: { params: Promise<{ id: s
         ) : (
           groups.map((g) => (
             <section key={g.family} style={{ marginBottom: 24 }}>
-              <h2 style={{ fontSize: 15, margin: "0 0 10px" }}>{g.label}</h2>
+              <h2 style={{ fontSize: 16, margin: "0 0 10px" }}>{g.label}</h2>
               <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
                 {g.cards.map((c) => (
                   <Link key={c.key} href={`/clients/${client.id}/program/assign?key=${encodeURIComponent(c.key)}`} className="ui-card" style={{ display: "grid", gap: 4, padding: 14, textDecoration: "none", color: "inherit" }}>
                     <strong>{c.name}</strong>
-                    <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{byline(c)}</span>
-                    <span style={{ fontSize: 13 }}>{c.who}</span>
-                    <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{cardLine(c)}</span>
+                    <span style={{ fontSize: 14, color: "var(--text-tertiary)" }}>{byline(c)}</span>
+                    <span style={{ fontSize: 14 }}>{c.who}</span>
+                    <span style={{ fontSize: 14, color: "var(--text-tertiary)" }}>{cardLine(c)}</span>
                   </Link>
                 ))}
               </div>

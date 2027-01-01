@@ -124,7 +124,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
               alignItems: "center",
               gap: 10,
               fontFamily: "var(--font-heading), sans-serif",
-              fontSize: 19,
+              fontSize: 20,
               fontWeight: 400,
               textTransform: "uppercase",
               color: "var(--text-primary)",
@@ -136,7 +136,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
             Delete &ldquo;{site.name}&rdquo;
           </DialogPrimitive.Title>
           <DialogPrimitive.Description
-            style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 18, lineHeight: 1.5 }}
+            style={{ color: "var(--text-secondary)", fontSize: 15, marginBottom: 18, lineHeight: 1.5 }}
           >
             This cannot be undone. The site and its content stop existing the
             moment you confirm — there is no trash or recovery step.
@@ -149,7 +149,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
                 alignItems: "center",
                 gap: 8,
                 color: "var(--text-tertiary)",
-                fontSize: 14,
+                fontSize: 15,
                 padding: "10px 0",
               }}
             >
@@ -159,7 +159,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
           )}
 
           {loadError && (
-            <div style={{ color: "#dc2626", fontSize: 14, marginBottom: 14 }}>{loadError}</div>
+            <div style={{ color: "#dc2626", fontSize: 15, marginBottom: 14 }}>{loadError}</div>
           )}
 
           {summary && (
@@ -169,7 +169,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
                 border: "1px solid var(--hairline)",
                 borderRadius: "var(--radius)",
                 padding: "12px 14px",
-                fontSize: 13.5,
+                fontSize: 14.5,
                 color: "var(--text-secondary)",
                 lineHeight: 1.5,
                 marginBottom: 18,
@@ -192,7 +192,7 @@ export function DeleteSiteDialog({ site }: { site: { slug: string; name: string 
 
           <label
             htmlFor="confirm-slug"
-            style={{ display: "block", fontSize: 13, color: "var(--text-tertiary)", marginBottom: 6 }}
+            style={{ display: "block", fontSize: 14, color: "var(--text-tertiary)", marginBottom: 6 }}
           >
             Type <strong style={{ color: "var(--text-primary)" }}>{site.slug}</strong> to confirm
           </label>

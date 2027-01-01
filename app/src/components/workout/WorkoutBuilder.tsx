@@ -85,7 +85,7 @@ export function WorkoutBuilder({ initial, exercises, draftKey }: { initial: Work
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout/workouts")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 25, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Create a"} Workout
         </h1>
         <Button
@@ -149,7 +149,7 @@ export function WorkoutBuilder({ initial, exercises, draftKey }: { initial: Work
         const rows = workout.exercises.map((ex, i) => ({ ex, i })).filter((x) => x.ex.section === sec.key);
         return (
           <div key={sec.key} style={card}>
-            <div style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+            <div style={{ fontSize: 14, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
               {sec.label}
             </div>
             {rows.length > 0 && (
@@ -246,7 +246,7 @@ function ExerciseRow({
       {ex.muscleGroups.length > 0 && (
         <div style={{ display: "flex", gap: 5, flexWrap: "wrap", paddingLeft: 32 }}>
           {ex.muscleGroups.map((g) => (
-            <span key={g} style={{ fontSize: 10.5, padding: "1px 7px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+            <span key={g} style={{ fontSize: 11.5, padding: "1px 7px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
               {g}
             </span>
           ))}
@@ -296,20 +296,20 @@ function ChooseExerciseSheet({
           )}
           <button
             onClick={() => setAdding(true)}
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--accent-ink)", cursor: "pointer", fontSize: 13, alignSelf: "flex-start" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--accent-ink)", cursor: "pointer", fontSize: 14, alignSelf: "flex-start" }}
           >
             <Plus size={14} /> Add a new exercise to the library
           </button>
           <button
             onClick={onCustom}
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: 13, alignSelf: "flex-start" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "transparent", border: "none", color: "var(--text-secondary)", cursor: "pointer", fontSize: 14, alignSelf: "flex-start" }}
           >
             <Plus size={14} /> Add a custom exercise (one-off)
           </button>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
             {matches.length === 0 && (
-              <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: "8px 0" }}>No exercises found.</div>
+              <div style={{ fontSize: 14, color: "var(--text-tertiary)", padding: "8px 0" }}>No exercises found.</div>
             )}
             {matches.map((e) => (
               <div
@@ -332,9 +332,9 @@ function ChooseExerciseSheet({
               >
                 <Thumb url={e.imageUrl} />
                 <span style={{ minWidth: 0, flex: 1 }}>
-                  <span style={{ display: "block", fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{e.name}</span>
+                  <span style={{ display: "block", fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>{e.name}</span>
                   {e.muscleGroups.length > 0 && (
-                    <span style={{ display: "block", fontSize: 11.5, color: "var(--text-tertiary)" }}>{e.muscleGroups.join(", ")}</span>
+                    <span style={{ display: "block", fontSize: 12.5, color: "var(--text-tertiary)" }}>{e.muscleGroups.join(", ")}</span>
                   )}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -389,9 +389,9 @@ function NumCell({ value, onChange, placeholder, suffix }: { value: number; onCh
         value={value}
         onChange={(e) => onChange(Number(e.target.value) || 0)}
         placeholder={placeholder}
-        style={{ height: 34, width: "100%", padding: suffix ? "0 22px 0 10px" : "0 10px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: 12.5, fontFamily: "var(--font-mono), monospace" }}
+        style={{ height: 34, width: "100%", padding: suffix ? "0 22px 0 10px" : "0 10px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-2)", color: "var(--text-primary)", fontSize: 13.5, fontFamily: "var(--font-mono), monospace" }}
       />
-      {suffix && <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 11, color: "var(--text-tertiary)" }}>{suffix}</span>}
+      {suffix && <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 12, color: "var(--text-tertiary)" }}>{suffix}</span>}
     </div>
   );
 }
@@ -406,7 +406,7 @@ const card: React.CSSProperties = {
   padding: 20,
 };
 const volPill: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: 13,
   padding: "3px 9px",
   borderRadius: 999,
   background: "rgba(34,197,94,0.12)",

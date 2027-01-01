@@ -125,7 +125,7 @@ function RenderImage({
           justifyContent: "center",
           padding: 24,
           textAlign: "center",
-          fontSize: 13,
+          fontSize: 14,
           lineHeight: 1.5,
           color: "var(--text-tertiary)",
           border: "1px solid var(--hairline)",

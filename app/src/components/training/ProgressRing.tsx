@@ -47,7 +47,7 @@ export function ProgressRing({ value, max = 100, size = 64, label }: Props) {
         </text>
       </svg>
       {label && (
-        <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>{label}</span>
+        <span style={{ fontSize: 14, color: "var(--text-secondary)" }}>{label}</span>
       )}
     </div>
   );

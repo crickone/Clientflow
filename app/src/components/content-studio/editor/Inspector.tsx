@@ -63,7 +63,7 @@ interface Props {
 }
 
 const labelStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   color: "var(--text-secondary)",
   textTransform: "uppercase",
   letterSpacing: "0.04em",
@@ -78,7 +78,7 @@ const fieldStyle: React.CSSProperties = {
   borderRadius: 6,
   padding: "7px 10px",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   fontFamily: "inherit",
 };
 
@@ -119,7 +119,7 @@ export function Inspector(props: Props) {
 
 function PanelTitle({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", marginBottom: 4 }}>
+    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)", marginBottom: 4 }}>
       {children}
     </div>
   );
@@ -127,7 +127,7 @@ function PanelTitle({ children }: { children: React.ReactNode }) {
 
 function PanelHint({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 12 }}>
+    <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginBottom: 12 }}>
       {children}
     </div>
   );
@@ -154,7 +154,7 @@ function SegmentPanel({
           use Split (under the playhead).
         </PanelHint>
       </div>
-      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+      <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
         Source range: {seg.sourceStart.toFixed(1)}s to {seg.sourceEnd.toFixed(1)}s
         <br />
         Length: {len.toFixed(1)}s
@@ -442,7 +442,7 @@ function DefaultPanel({
             <Sparkles size={13} /> Re-suggest edit &amp; b-roll
           </Button>
         </div>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-secondary)", cursor: "pointer" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", cursor: "pointer" }}>
           <input
             type="checkbox"
             checked={Boolean(editConfig.autoStoryCut)}
@@ -459,7 +459,7 @@ function DefaultPanel({
         </div>
 
         <div>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 6 }}>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 6 }}>
             Colour grade
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 6 }}>
@@ -474,7 +474,7 @@ function DefaultPanel({
                   style={{
                     padding: "6px 8px",
                     borderRadius: 6,
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: active ? 600 : 500,
                     textAlign: "left",
                     cursor: "pointer",
@@ -492,7 +492,7 @@ function DefaultPanel({
         </div>
 
         <div style={{ display: "grid", gap: 6 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={editConfig.punchInZoom}
@@ -500,7 +500,7 @@ function DefaultPanel({
             />
             Punch-in jump-cut zoom (1.08x on alternating cuts)
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={Boolean(editConfig.progressBar)}
@@ -508,7 +508,7 @@ function DefaultPanel({
             />
             Animated top progress bar (brand accent)
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={editConfig.brollTransition === "dissolve"}
@@ -522,7 +522,7 @@ function DefaultPanel({
 
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-            <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
               Horizontal framing ({editConfig.cropOffsetX === 0 ? "Center" : editConfig.cropOffsetX < 0 ? `Left ${Math.abs(Math.round(editConfig.cropOffsetX * 100))}%` : `Right ${Math.round(editConfig.cropOffsetX * 100)}%`})
             </span>
             {editConfig.cropOffsetX !== 0 && (
@@ -533,7 +533,7 @@ function DefaultPanel({
                   background: "none",
                   border: "none",
                   padding: 0,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--accent-ink, var(--accent))",
                   cursor: "pointer",
                   fontFamily: "inherit",
@@ -573,7 +573,7 @@ function DefaultPanel({
                 style={{
                   padding: "5px 9px",
                   borderRadius: 6,
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: active ? 600 : 500,
                   cursor: "pointer",
                   background: active ? "var(--accent-soft, rgba(91,149,255,0.14))" : "var(--bg)",
@@ -591,7 +591,7 @@ function DefaultPanel({
         {editConfig.captionStyle !== "none" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "end" }}>
             <div>
-              <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4 }}>Font</div>
+              <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 4 }}>Font</div>
               <select
                 value={fields.captionFont}
                 onChange={(e) => onPatchFields({ captionFont: e.target.value })}
@@ -605,7 +605,7 @@ function DefaultPanel({
               </select>
             </div>
             <div>
-              <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4 }}>Accent</div>
+              <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 4 }}>Accent</div>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <input
                   type="color"
@@ -632,7 +632,7 @@ function DefaultPanel({
                       border: "1px solid var(--hairline)",
                       borderRadius: 6,
                       padding: "6px 8px",
-                      fontSize: 11,
+                      fontSize: 12,
                       color: "var(--text-secondary)",
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -653,7 +653,7 @@ function DefaultPanel({
           <Volume2 size={12} /> Studio Audio
         </div>
 
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
           <input
             type="checkbox"
             checked={editConfig.voiceEnhance}
@@ -663,7 +663,7 @@ function DefaultPanel({
         </label>
 
         <div>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginBottom: 4, display: "flex", alignItems: "center", gap: 5 }}>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 4, display: "flex", alignItems: "center", gap: 5 }}>
             <Music size={11} /> Background music
           </div>
           <select
@@ -681,7 +681,7 @@ function DefaultPanel({
           {fields.musicFilename && (
             <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>Vol</span>
+                <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Vol</span>
                 <input
                   type="range"
                   min={0}
@@ -694,7 +694,7 @@ function DefaultPanel({
                   style={{ flex: 1 }}
                 />
               </div>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
                 <input
                   type="checkbox"
                   checked={editConfig.musicAutoDuck}
@@ -715,7 +715,7 @@ function DefaultPanel({
 
         {/* Hook Title Banner */}
         <div style={{ display: "grid", gap: 6 }}>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
             Hook title banner (opening overlay)
           </div>
           <input
@@ -729,7 +729,7 @@ function DefaultPanel({
             style={fieldStyle}
           />
           {editConfig.hookTitle && (
-            <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+            <label style={{ display: "block", fontSize: 12, color: "var(--text-secondary)" }}>
               Banner duration · {editConfig.hookDurationSec.toFixed(1)}s
               <input
                 type="range"
@@ -748,7 +748,7 @@ function DefaultPanel({
 
         {/* Lower-third callout */}
         <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={Boolean(editConfig.lowerThird)}
@@ -786,7 +786,7 @@ function DefaultPanel({
                 style={fieldStyle}
               />
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                   Start (s)
                   <input
                     type="number"
@@ -805,7 +805,7 @@ function DefaultPanel({
                     style={{ ...fieldStyle, marginTop: 3 }}
                   />
                 </label>
-                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                   Duration (s)
                   <input
                     type="number"
@@ -831,7 +831,7 @@ function DefaultPanel({
 
         {/* Branded CTA End Card */}
         <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={Boolean(editConfig.endCard?.enabled)}
@@ -879,7 +879,7 @@ function DefaultPanel({
                   style={fieldStyle}
                 />
               </div>
-              <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+              <label style={{ display: "block", fontSize: 12, color: "var(--text-secondary)" }}>
                 End card length · {editConfig.endCard.durationSec.toFixed(1)}s
                 <input
                   type="range"
@@ -904,7 +904,7 @@ function DefaultPanel({
 
         {/* Logo Intro */}
         <div style={{ display: "grid", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--hairline)" }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer", color: "var(--text-primary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", color: "var(--text-primary)" }}>
             <input
               type="checkbox"
               checked={fields.showIntroOutro}
@@ -913,7 +913,7 @@ function DefaultPanel({
             <Film size={12} /> Logo intro fade
           </label>
           {fields.showIntroOutro && (
-            <label style={{ display: "block", fontSize: 11, color: "var(--text-secondary)" }}>
+            <label style={{ display: "block", fontSize: 12, color: "var(--text-secondary)" }}>
               Intro length · {fields.introDurationSec.toFixed(1)}s
               <input
                 type="range"

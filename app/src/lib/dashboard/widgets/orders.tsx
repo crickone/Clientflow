@@ -144,7 +144,7 @@ export const ORDERS_WIDGETS = {
     },
     render: (d: { currency: string; data: { label: string; Sales: number; Previous: number }[] }) =>
       d.data.every((r) => r.Sales === 0 && r.Previous === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>
           No sales recorded in this period.
         </div>
       ) : (
@@ -238,7 +238,7 @@ export const ORDERS_WIDGETS = {
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <DonutView data={d.donut} valuePrefix={d.symbol} locale={d.locale} empty="No sales in this period." />
         {d.redemptionNote && (
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{d.redemptionNote}</div>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{d.redemptionNote}</div>
         )}
       </div>
     ),

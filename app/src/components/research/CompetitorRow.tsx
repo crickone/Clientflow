@@ -139,14 +139,14 @@ export function CompetitorRow({
       }}
     >
       <div className="mres-row-rank" aria-hidden>
-        <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 11, color: "var(--text-tertiary)" }}>
+        <span style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12, color: "var(--text-tertiary)" }}>
           {String(rank).padStart(2, "0")}
         </span>
       </div>
 
       <div className="mres-row-name">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>{competitor.name}</span>
+          <span style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>{competitor.name}</span>
           <Badge tone="neutral" style={{ flexShrink: 0 }}>
             {`${competitor.distanceKm.toFixed(1)}km`}
           </Badge>
@@ -158,7 +158,7 @@ export function CompetitorRow({
         </div>
         <div
           style={{
-            fontSize: 11.5,
+            fontSize: 12.5,
             color: "var(--text-tertiary)",
             marginTop: 3,
             overflow: "hidden",
@@ -179,14 +179,14 @@ export function CompetitorRow({
       </div>
 
       <div className="mres-row-reviews">
-        <div style={{ fontSize: 13, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{reviewLabel} reviews</div>
+        <div style={{ fontSize: 14, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>{reviewLabel} reviews</div>
         {metric?.reviewCount != null && (
           <div style={{ marginTop: 5, marginBottom: velocityLabel ? 3 : 0 }}>
             <ReviewVolumeBar reviewCount={metric.reviewCount} maxReviewCount={maxReviewCount} />
           </div>
         )}
         {velocityLabel && (
-          <div style={{ fontSize: 10.5, color: velocity != null && velocity > 0 ? "#4ade80" : "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 11.5, color: velocity != null && velocity > 0 ? "#4ade80" : "var(--text-tertiary)" }}>
             {velocityLabel}
           </div>
         )}

@@ -117,7 +117,7 @@ export function MediaManager({
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
             />
           </div>
-          <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
             ID {m.id} · {m.originalName}
           </div>
           <form
@@ -158,7 +158,7 @@ export function MediaManager({
           <Upload size={15} />
           {uploading ? "Uploading…" : "Upload images"}
         </Button>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 14 }}>
           JPEG, PNG, WebP, SVG, GIF — available immediately in Visual Studio and Blog posts
         </span>
       </Card>
@@ -174,7 +174,7 @@ export function MediaManager({
           <summary
             style={{
               cursor: "pointer",
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: 500,
               color: "var(--text-secondary)",
               marginBottom: 14,

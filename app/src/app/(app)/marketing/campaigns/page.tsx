@@ -93,10 +93,10 @@ export default async function MarketingCampaignsPage() {
         }}
       >
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+          <div style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>
             Campaign build model
           </div>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
             Drives campaign generation and the cost estimate.
           </div>
         </div>
@@ -113,7 +113,7 @@ export default async function MarketingCampaignsPage() {
               borderRadius: "var(--radius)",
               padding: "8px 12px",
               color: "var(--text-primary)",
-              fontSize: 13,
+              fontSize: 14,
               fontFamily: "inherit",
             }}
           >

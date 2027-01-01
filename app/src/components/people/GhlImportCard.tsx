@@ -37,8 +37,8 @@ export function GhlImportCard({ person, leadId, isAdmin = false }: { person: Imp
           .filter(([, v]) => v)
           .map(([k, v]) => (
             <div key={k} style={{ display: "grid", gap: 2 }}>
-              <dt style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{k}</dt>
-              <dd style={{ margin: 0, fontSize: 13.5, color: "var(--text-primary)", overflowWrap: "anywhere" }}>{v}</dd>
+              <dt style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{k}</dt>
+              <dd style={{ margin: 0, fontSize: 14.5, color: "var(--text-primary)", overflowWrap: "anywhere" }}>{v}</dd>
             </div>
           ))}
       </dl>
@@ -53,11 +53,11 @@ export function GhlImportCard({ person, leadId, isAdmin = false }: { person: Imp
       )}
       {person.staffMedicalNote && (
         <div style={{ display: "grid", gap: 4, padding: "10px 12px", borderRadius: 10, background: "var(--surface-2)", border: "1px solid var(--hairline)" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
             <ShieldAlert size={14} aria-hidden /> Medical note, staff only
           </span>
-          <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{person.staffMedicalNote}</p>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Never sent to the AI or in any message.</span>
+          <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{person.staffMedicalNote}</p>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Never sent to the AI or in any message.</span>
         </div>
       )}
     </Card>

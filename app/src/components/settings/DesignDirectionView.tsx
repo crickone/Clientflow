@@ -297,7 +297,7 @@ export function DesignDirectionView({
       {/* Current state, plainly */}
       <Card style={{ padding: 20 }}>
         <CardLabel>In use</CardLabel>
-        <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "6px 0 0", lineHeight: 1.55 }}>
+        <p style={{ fontSize: 15, color: "var(--text-secondary)", margin: "6px 0 0", lineHeight: 1.55 }}>
           {status.kind === "none" && "No direction. Adonis uses the fixed templates."}
           {status.kind === "custom" &&
             "A hand-authored design system. Applying a direction below replaces it; nothing changes until you do."}
@@ -335,15 +335,15 @@ export function DesignDirectionView({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 15, fontWeight: 600 }}>{d.name}</span>
+                <span style={{ fontSize: 16, fontWeight: 600 }}>{d.name}</span>
                 {isCurrent && (
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "var(--accent)" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, color: "var(--accent)" }}>
                     <Check size={12} />
                     in use
                   </span>
                 )}
               </div>
-              <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "6px 0 10px", lineHeight: 1.5 }}>{d.blurb}</p>
+              <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "6px 0 10px", lineHeight: 1.5 }}>{d.blurb}</p>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 {d.slots.map((s) => (
                   <span
@@ -352,7 +352,7 @@ export function DesignDirectionView({
                     style={{ width: 18, height: 18, borderRadius: 4, background: palettes[d.id]?.[s.key] ?? s.defaultHex, border: "1px solid var(--hairline)" }}
                   />
                 ))}
-                <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginLeft: "auto" }}>{shownFont}</span>
+                <span style={{ fontSize: 13, color: "var(--text-tertiary)", marginLeft: "auto" }}>{shownFont}</span>
               </div>
             </Card>
           );
@@ -364,7 +364,7 @@ export function DesignDirectionView({
         <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <CardLabel>Your colours in {selected.name}</CardLabel>
-            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "4px 0 0", lineHeight: 1.5 }}>
+            <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: "4px 0 0", lineHeight: 1.5 }}>
               Each slot has a job, and the structure -- which grounds, how often, what may carry text -- stays the
               direction&apos;s whatever you put in them. The accent slots start on your own brand colour; the grounds
               and the ink start on the direction&apos;s. Colours that can&apos;t be read on any ground are kept off
@@ -396,7 +396,7 @@ export function DesignDirectionView({
                     />
                   </div>
                   {!valid && (
-                    <p style={{ fontSize: 12, color: "var(--danger)", margin: "4px 0 0" }}>Six-digit hex, like #1a1a1a.</p>
+                    <p style={{ fontSize: 13, color: "var(--danger)", margin: "4px 0 0" }}>Six-digit hex, like #1a1a1a.</p>
                   )}
                 </div>
               );
@@ -419,14 +419,14 @@ export function DesignDirectionView({
                 cursor: "pointer",
                 color: "var(--text-primary)",
                 fontFamily: "inherit",
-                fontSize: 13.5,
+                fontSize: 14.5,
                 fontWeight: 600,
               }}
             >
               {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               Typeface, type scale and photo
               {hasOverrides(overrides) && (
-                <span style={{ fontSize: 11.5, fontWeight: 500, color: "var(--accent)", marginLeft: 6 }}>edited</span>
+                <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--accent)", marginLeft: 6 }}>edited</span>
               )}
             </button>
 
@@ -452,7 +452,7 @@ export function DesignDirectionView({
                       borderRadius: "var(--radius)",
                       padding: "10px 14px",
                       color: "var(--text-primary)",
-                      fontSize: 14,
+                      fontSize: 15,
                       fontFamily: "inherit",
                       cursor: "pointer",
                     }}
@@ -468,7 +468,7 @@ export function DesignDirectionView({
 
                 <div>
                   <Label>Type scale</Label>
-                  <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "2px 0 8px", lineHeight: 1.5 }}>
+                  <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "2px 0 8px", lineHeight: 1.5 }}>
                     Pixels on a 1080-wide slide; other sizes scale with it. Line height is a multiple of the size,
                     letter spacing is in em.
                   </p>
@@ -520,14 +520,14 @@ export function DesignDirectionView({
 
                 <div>
                   <Label>Photo grade</Label>
-                  <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "2px 0 8px", lineHeight: 1.5 }}>
+                  <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "2px 0 8px", lineHeight: 1.5 }}>
                     Multipliers applied to every photograph before it is placed. 1 leaves that quality unchanged.
                   </p>
                   {(() => {
                     const grade = effectivePhoto(selected, overrides);
                     return (
                       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
-                        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>
                           <input
                             type="checkbox"
                             checked={grade !== null}
@@ -614,7 +614,7 @@ export function DesignDirectionView({
             </Button>
           </div>
           {!preview && (
-            <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0 }}>
+            <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0 }}>
               Preview first. You apply what you have seen, not what you hope it looks like.
             </p>
           )}
@@ -633,8 +633,8 @@ export function DesignDirectionView({
       {status.kind !== "none" && (
         <Card style={{ padding: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
           <div>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Back to templates</div>
-            <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "4px 0 0" }}>
+            <div style={{ fontSize: 15.5, fontWeight: 600 }}>Back to templates</div>
+            <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "4px 0 0" }}>
               Stop composing layouts and use the fixed templates only.
             </p>
           </div>

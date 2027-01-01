@@ -43,7 +43,7 @@ export function ViewToggle({ dayIso }: { dayIso: string }) {
             style={{
               padding: "6px 14px",
               borderRadius: "var(--radius)",
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: 500,
               color: active ? "var(--text-primary)" : "var(--text-secondary)",
               background: active ? "var(--bg)" : "transparent",

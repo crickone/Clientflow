@@ -85,7 +85,7 @@ export function PageEditor({
 
           <CardLabel>Content blocks · {page.templateLabel}</CardLabel>
           {blocks.length === 0 && (
-            <p style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
+            <p style={{ color: "var(--text-tertiary)", fontSize: 14 }}>
               This template has no editable blocks.
             </p>
           )}
@@ -233,7 +233,7 @@ export function PageEditor({
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-secondary)",
             }}
           >

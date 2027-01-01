@@ -129,7 +129,7 @@ export function SellPackageForm({
         <p
           style={{
             color: "var(--text-secondary)",
-            fontSize: 14,
+            fontSize: 15,
             margin: "0 0 14px",
           }}
         >
@@ -191,7 +191,7 @@ export function SellPackageForm({
           <Link
             href="/settings/packages"
             style={{
-              fontSize: 12,
+              fontSize: 13,
               color: "var(--text-tertiary)",
               textDecoration: "underline",
             }}
@@ -241,11 +241,11 @@ export function SellPackageForm({
                       }}
                     />
                   )}
-                  <span style={{ fontSize: 14, fontWeight: 500 }}>{t.name}</span>
+                  <span style={{ fontSize: 15, fontWeight: 500 }}>{t.name}</span>
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: 13,
                     color: "var(--text-tertiary)",
                     marginTop: 4,
                   }}
@@ -299,7 +299,7 @@ export function SellPackageForm({
                     borderRadius: "var(--radius)",
                     cursor: "pointer",
                     color: "var(--text-primary)",
-                    fontSize: 14,
+                    fontSize: 15,
                     fontFamily: "inherit",
                   }}
                 >
@@ -314,7 +314,7 @@ export function SellPackageForm({
                   style={{
                     padding: "10px 12px",
                     color: "var(--text-tertiary)",
-                    fontSize: 13,
+                    fontSize: 14,
                   }}
                 >
                   No matches for &quot;{clientQ}&quot;.
@@ -352,7 +352,7 @@ export function SellPackageForm({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 12,
+                fontSize: 13,
                 color: "var(--text-tertiary)",
               }}
             >
@@ -418,7 +418,7 @@ export function SellPackageForm({
                   <div
                     style={{
                       color: "var(--text-primary)",
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 500,
                     }}
                   >
@@ -427,7 +427,7 @@ export function SellPackageForm({
                   <div
                     style={{
                       color: "var(--text-tertiary)",
-                      fontSize: 12,
+                      fontSize: 13,
                       marginTop: 2,
                     }}
                   >
@@ -484,7 +484,7 @@ export function SellPackageForm({
           {voucherApplied > 0 && (
             <div
               style={{
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
                 display: "flex",
                 gap: 10,
@@ -505,7 +505,7 @@ export function SellPackageForm({
           <div
             style={{
               color: "var(--text-tertiary)",
-              fontSize: 13,
+              fontSize: 14,
               padding: "10px 0",
             }}
           >
@@ -520,7 +520,7 @@ export function SellPackageForm({
                 onClick={() => setPaymentMethod(m)}
                 style={{
                   padding: "8px 16px",
-                  fontSize: 13,
+                  fontSize: 14,
                   borderRadius: "var(--radius)",
                   border: `1px solid ${
                     paymentMethod === m ? "var(--text-primary)" : "var(--hairline)"

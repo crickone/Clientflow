@@ -51,7 +51,7 @@ export default async function SelectAccountPage() {
         <h1
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 22,
+            fontSize: 23,
             fontWeight: 400,
             color: "var(--text-primary)",
             textAlign: "center",
@@ -65,7 +65,7 @@ export default async function SelectAccountPage() {
         <p
           style={{
             color: "var(--text-secondary)",
-            fontSize: 13,
+            fontSize: 14,
             textAlign: "center",
             marginBottom: 26,
           }}
@@ -77,7 +77,7 @@ export default async function SelectAccountPage() {
           <p
             style={{
               color: "var(--text-secondary)",
-              fontSize: 14,
+              fontSize: 15,
               textAlign: "center",
               lineHeight: 1.5,
             }}

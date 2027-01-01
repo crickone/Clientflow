@@ -329,7 +329,7 @@ const SELECT_FIELD_STYLE: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   background: "var(--field-bg)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   outline: "none",
 };
 
@@ -1383,7 +1383,7 @@ export function TasksWorkspace({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-secondary)",
                 cursor: "pointer",
                 marginLeft: 4,
@@ -1422,8 +1422,8 @@ export function TasksWorkspace({
               <div className="tk-empty">
                 <div className="tk-empty-inner">
                   <IsometricTasksGraphic />
-                  <h2 style={{ margin: 0, fontSize: 15, fontWeight: 550 }}>Create your first project</h2>
-                  <p style={{ margin: "7px 0 0", fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+                  <h2 style={{ margin: 0, fontSize: 16, fontWeight: 550 }}>Create your first project</h2>
+                  <p style={{ margin: "7px 0 0", fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
                     Group tasks by campaign, launch, or area of the business.
                   </p>
                   <button type="button" className="tk-pill-cta" onClick={() => setNewProjectOpen(true)}>
@@ -1674,8 +1674,8 @@ export function TasksWorkspace({
                 <div className="tk-empty">
                   <div className="tk-empty-inner">
                     <IsometricTasksGraphic />
-                    <h2 style={{ margin: 0, fontSize: 15, fontWeight: 550 }}>No matching tasks</h2>
-                    <p style={{ margin: "7px 0 0", fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 550 }}>No matching tasks</h2>
+                    <p style={{ margin: "7px 0 0", fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
                       Try clearing a filter or add a new task.
                     </p>
                     <button type="button" className="tk-pill-cta" onClick={() => openNewTaskDialog()}>
@@ -1856,7 +1856,7 @@ export function TasksWorkspace({
                                       >
                                         <Calendar size={12} />
                                         <span style={{ flex: 1 }}>Today</span>
-                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                                           {formatShortDueDate(todayIso)}
                                         </span>
                                       </button>
@@ -1870,7 +1870,7 @@ export function TasksWorkspace({
                                       >
                                         <Calendar size={12} />
                                         <span style={{ flex: 1 }}>Tomorrow</span>
-                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                                           {formatShortDueDate(tomorrowIso)}
                                         </span>
                                       </button>
@@ -1884,7 +1884,7 @@ export function TasksWorkspace({
                                       >
                                         <Calendar size={12} />
                                         <span style={{ flex: 1 }}>Next week</span>
-                                        <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                                        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                                           {formatShortDueDate(nextWeekIso)}
                                         </span>
                                       </button>
@@ -2249,7 +2249,7 @@ export function TasksWorkspace({
                     value={tagDraft}
                     onChange={(e) => setTagDraft(e.target.value)}
                     placeholder="Add tag (e.g. docs, ops, marketing)"
-                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 13 }}
+                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 14 }}
                   />
                   <Button type="submit" size="sm" variant="outline">
                     Add
@@ -2263,7 +2263,7 @@ export function TasksWorkspace({
                   key={`desc-${openTask.id}`}
                   defaultValue={openTask.description}
                   placeholder="Add context, links, or details..."
-                  style={{ minHeight: 110, padding: "10px 12px", fontSize: 13.5 }}
+                  style={{ minHeight: 110, padding: "10px 12px", fontSize: 14.5 }}
                   onBlur={(e) => {
                     if (e.target.value !== openTask.description) {
                       patchTask(openTask.id, { description: e.target.value });
@@ -2293,7 +2293,7 @@ export function TasksWorkspace({
                       <span
                         style={{
                           flex: 1,
-                          fontSize: 13,
+                          fontSize: 14,
                           color: st.done ? "var(--text-tertiary)" : "var(--text-primary)",
                           textDecoration: st.done ? "line-through" : "none",
                         }}
@@ -2333,7 +2333,7 @@ export function TasksWorkspace({
                     value={subtaskDraft}
                     onChange={(e) => setSubtaskDraft(e.target.value)}
                     placeholder="Add a subtask..."
-                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 13 }}
+                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 14 }}
                   />
                   <Button type="submit" size="sm" variant="outline">
                     Add
@@ -2528,7 +2528,7 @@ export function TasksWorkspace({
                       }
                     >
                       {selMember ? (
-                        <span className="tk-avatar" style={{ width: 17, height: 17, fontSize: 8.5 }}>
+                        <span className="tk-avatar" style={{ width: 17, height: 17, fontSize: 9.5 }}>
                           {taskInitials(selMember.name)}
                         </span>
                       ) : (
@@ -2598,7 +2598,7 @@ export function TasksWorkspace({
                     >
                       <Calendar size={12} />
                       <span style={{ flex: 1 }}>Today</span>
-                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                      <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                         {formatShortDueDate(todayIso)}
                       </span>
                     </button>
@@ -2612,7 +2612,7 @@ export function TasksWorkspace({
                     >
                       <Calendar size={12} />
                       <span style={{ flex: 1 }}>Tomorrow</span>
-                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                      <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                         {formatShortDueDate(tomorrowIso)}
                       </span>
                     </button>
@@ -2626,7 +2626,7 @@ export function TasksWorkspace({
                     >
                       <Calendar size={12} />
                       <span style={{ flex: 1 }}>Next week</span>
-                      <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                      <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                         {formatShortDueDate(nextWeekIso)}
                       </span>
                     </button>
@@ -2841,7 +2841,7 @@ export function TasksWorkspace({
                 onChange={(e) => setProjName(e.target.value)}
                 placeholder="e.g. Q1 Gym Launch, Operations"
                 autoFocus
-                style={{ minHeight: 38, padding: "8px 12px", fontSize: 14 }}
+                style={{ minHeight: 38, padding: "8px 12px", fontSize: 15 }}
               />
             </div>
 
@@ -2874,7 +2874,7 @@ export function TasksWorkspace({
                 value={projDesc}
                 onChange={(e) => setProjDesc(e.target.value)}
                 placeholder="Short goal or note"
-                style={{ minHeight: 36, padding: "6px 10px", fontSize: 13 }}
+                style={{ minHeight: 36, padding: "6px 10px", fontSize: 14 }}
               />
             </div>
 

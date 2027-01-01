@@ -33,7 +33,7 @@ export function ReceiptSettings({ initialOn }: { initialOn: boolean }) {
           </p>
         </div>
       </div>
-      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: "var(--text-primary)", cursor: pending ? "wait" : "pointer" }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, color: "var(--text-primary)", cursor: pending ? "wait" : "pointer" }}>
         <input type="checkbox" checked={on} disabled={pending} onChange={(e) => toggle(e.target.checked)} />
         Email receipts automatically
       </label>

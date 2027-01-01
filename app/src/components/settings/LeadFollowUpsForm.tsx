@@ -29,7 +29,7 @@ export interface StaffOption {
 
 const section: CSSProperties = { display: "flex", flexDirection: "column", gap: 12, padding: 20 };
 const head: CSSProperties = { display: "flex", alignItems: "center", gap: 8, color: "var(--text-primary)" };
-const note: CSSProperties = { margin: 0, fontSize: 13, lineHeight: 1.55, color: "var(--text-secondary)" };
+const note: CSSProperties = { margin: 0, fontSize: 14, lineHeight: 1.55, color: "var(--text-secondary)" };
 const selectStyle: CSSProperties = {
   width: "100%",
   height: 42,
@@ -38,7 +38,7 @@ const selectStyle: CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 14,
+  fontSize: 15,
   fontFamily: "inherit",
 };
 const dayStyle = (on: boolean): CSSProperties => ({
@@ -48,7 +48,7 @@ const dayStyle = (on: boolean): CSSProperties => ({
   border: `1px solid ${on ? "var(--accent)" : "var(--hairline)"}`,
   background: on ? "var(--accent)" : "var(--surface-1)",
   color: on ? "var(--accent-contrast)" : "var(--text-secondary)",
-  fontSize: 13,
+  fontSize: 14,
   fontWeight: on ? 600 : 500,
   fontFamily: "inherit",
   cursor: "pointer",
@@ -180,7 +180,7 @@ export function LeadFollowUpsForm({ initial, staff }: { initial: LeadFlowSetting
               <Label htmlFor="lfu-alert">{alertPerson.name}&apos;s mobile</Label>
               <Input id="lfu-alert" inputMode="tel" placeholder="Mobile number, for example 087 000 0000" value={alertTo} onChange={(e) => setAlertTo(e.target.value)} />
               {!alertPerson.phone && (
-                <p style={{ ...note, fontSize: 12.5, color: "var(--text-tertiary)" }}>
+                <p style={{ ...note, fontSize: 13.5, color: "var(--text-tertiary)" }}>
                   There's no mobile for {alertPerson.name} on the Staff page, so type it here.
                 </p>
               )}

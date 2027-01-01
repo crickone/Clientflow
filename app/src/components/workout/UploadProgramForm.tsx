@@ -153,7 +153,7 @@ export function UploadProgramForm({ initial, newProgramDraftKey }: { initial: Pr
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 25, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Create a"} Program
         </h1>
       </div>
@@ -187,10 +187,10 @@ export function UploadProgramForm({ initial, newProgramDraftKey }: { initial: Pr
             <div style={{ display: "flex", alignItems: "center", gap: 12, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: "14px 16px" }}>
               <FileText size={22} style={{ color: "var(--accent-ink)" }} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div style={{ fontSize: 14.5, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {originalName ?? filename}
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Uploaded</div>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Uploaded</div>
               </div>
               <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
                 Replace
@@ -225,8 +225,8 @@ export function UploadProgramForm({ initial, newProgramDraftKey }: { initial: Pr
               }}
             >
               {uploading ? <Loader2 size={26} className="spin" /> : <UploadCloud size={26} style={{ color: "var(--accent-ink)" }} />}
-              <div style={{ fontSize: 13.5, color: "var(--accent-ink)" }}>{uploading ? "Uploading…" : "Drop file here or click to upload."}</div>
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Supported formats: pdf, xlsx, xls, csv</div>
+              <div style={{ fontSize: 14.5, color: "var(--accent-ink)" }}>{uploading ? "Uploading…" : "Drop file here or click to upload."}</div>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Supported formats: pdf, xlsx, xls, csv</div>
             </button>
           )}
         </div>
@@ -236,11 +236,11 @@ export function UploadProgramForm({ initial, newProgramDraftKey }: { initial: Pr
             <Button variant="secondary" onClick={build} loading={building} disabled={building || saving || uploading}>
               {building ? "Reading the sheet..." : "Build from this file"}
             </Button>
-            <div style={{ flex: 1, minWidth: 220, fontSize: 12.5, color: "var(--text-tertiary)" }}>
+            <div style={{ flex: 1, minWidth: 220, fontSize: 13.5, color: "var(--text-tertiary)" }}>
               Adonis copies the program into the builder for you to check. Takes about a minute.
             </div>
             {buildError && (
-              <div role="alert" style={{ flexBasis: "100%", fontSize: 13, color: "var(--danger)" }}>
+              <div role="alert" style={{ flexBasis: "100%", fontSize: 14, color: "var(--danger)" }}>
                 {buildError}
               </div>
             )}

@@ -507,7 +507,7 @@ export function LeadDetail({
       <>
       {lead.email && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end", margin: "0 0 8px" }}>
-          <label htmlFor={`subject-${m.id}`} style={{ fontSize: 12.5, color: "var(--text-tertiary)", flex: "none" }}>
+          <label htmlFor={`subject-${m.id}`} style={{ fontSize: 13.5, color: "var(--text-tertiary)", flex: "none" }}>
             Email subject
           </label>
           <Input

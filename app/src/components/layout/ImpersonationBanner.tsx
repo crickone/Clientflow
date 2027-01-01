@@ -26,7 +26,7 @@ export function ImpersonationBanner({
         borderRadius: "var(--radius)",
         padding: "10px 16px",
         margin: "0 0 16px",
-        fontSize: 13.5,
+        fontSize: 14.5,
         color: "var(--text-primary)",
         display: "flex",
         gap: 8,

@@ -144,7 +144,7 @@ export function ScheduleBoard({
     <div style={{ display: "grid", gap: 20 }}>
       {!postingConnected && (
         <Card style={{ padding: 16, borderColor: "var(--warning, #d29922)" }}>
-          <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
             <strong style={{ color: "var(--text-primary)" }}>Facebook is not connected yet.</strong> Posts you schedule now wait here and go out automatically once you{" "}
             <Link href="/settings/integrations/facebook" style={{ color: "var(--accent)" }}>connect your Facebook Page</Link>; nothing needs re-booking.
           </div>
@@ -154,7 +154,7 @@ export function ScheduleBoard({
       <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
         <CardLabel>Schedule a post</CardLabel>
         {designs.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
             No finished designs yet. Make one in <Link href="/content-studio/images/new" style={{ color: "var(--accent)" }}>Content Studio</Link> or ask Adonis for the week&rsquo;s posts.
           </div>
         ) : (
@@ -165,7 +165,7 @@ export function ScheduleBoard({
                 id="sched-design"
                 value={designId}
                 onChange={(e) => setDesignId(e.target.value)}
-                style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: 13 }}
+                style={{ width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: 14 }}
               >
                 {designs.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
@@ -176,7 +176,7 @@ export function ScheduleBoard({
               <Label htmlFor="sched-at">Date and time</Label>
               <Input id="sched-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
             </div>
-            <div style={{ display: "flex", gap: 12, paddingBottom: 10, fontSize: 13, color: "var(--text-secondary)", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 12, paddingBottom: 10, fontSize: 14, color: "var(--text-secondary)", flexWrap: "wrap" }}>
               <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <input type="checkbox" checked={facebook} onChange={(e) => setFacebook(e.target.checked)} /> Facebook
               </label>
@@ -199,30 +199,30 @@ export function ScheduleBoard({
       <Card style={{ padding: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <ImageIcon size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Posts</strong>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Posts</strong>
         </div>
         {posts.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Nothing scheduled.</div>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>Nothing scheduled.</div>
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
             {posts.map((p) => (
               <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
-                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ minWidth: 180, fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   <Link href={`/content-studio/images/${p.designId}`} style={{ color: "inherit", textDecoration: "none" }}>{p.designName}</Link>
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontWeight: 400 }}>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", fontWeight: 400 }}>
                     {p.slideCount} slide{p.slideCount === 1 ? "" : "s"} · {p.channels.join(" + ")}
                   </div>
                 </div>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{when(p.scheduledFor)}</div>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>{when(p.scheduledFor)}</div>
                 <Badge tone={POST_TONE[p.status] ?? "neutral"}>{p.status}</Badge>
-                {p.note && <span style={{ fontSize: 12, color: "var(--text-tertiary)", flex: "1 1 200px" }}>{p.note}</span>}
+                {p.note && <span style={{ fontSize: 13, color: "var(--text-tertiary)", flex: "1 1 200px" }}>{p.note}</span>}
                 {p.status === "scheduled" && (
                   <button
                     type="button"
                     onClick={() => cancelPost(p.id)}
                     disabled={pending}
                     aria-label={`Cancel ${p.designName}`}
-                    style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--text-tertiary)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" }}
+                    style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--text-tertiary)", cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}
                   >
                     <X size={13} /> Cancel
                   </button>
@@ -236,34 +236,34 @@ export function ScheduleBoard({
       <Card style={{ padding: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <Mail size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Email sends</strong>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Email sends</strong>
           <Link
             href="/automations"
-            style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--text-secondary)", textDecoration: "underline" }}
+            style={{ marginLeft: "auto", fontSize: 13.5, color: "var(--text-secondary)", textDecoration: "underline" }}
           >
             Nurture sequence: {nurtureQueued} message{nurtureQueued === 1 ? "" : "s"} queued
           </Link>
         </div>
         {emails.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
             Nothing scheduled. Book a send from an email campaign&rsquo;s page, or ask Adonis to schedule a launched campaign&rsquo;s emails.
           </div>
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
             {emails.map((e) => (
               <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
-                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ minWidth: 180, fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   <Link href={`/campaigns/${e.id}`} style={{ color: "inherit", textDecoration: "none" }}>{e.name}</Link>
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontWeight: 400 }}>{e.subject}</div>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", fontWeight: 400 }}>{e.subject}</div>
                 </div>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{e.scheduledAt ? when(e.scheduledAt) : "no time"}</div>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>{e.scheduledAt ? when(e.scheduledAt) : "no time"}</div>
                 <Badge tone="amber">scheduled</Badge>
                 <button
                   type="button"
                   onClick={() => cancelEmail(e.id)}
                   disabled={pending}
                   aria-label={`Cancel ${e.name}`}
-                  style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--text-tertiary)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" }}
+                  style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: "var(--text-tertiary)", cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}
                 >
                   <X size={13} /> Cancel
                 </button>
@@ -276,10 +276,10 @@ export function ScheduleBoard({
       <Card style={{ padding: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <Newspaper size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Scheduled blog posts</strong>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Scheduled blog posts</strong>
         </div>
         {blogs.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
             No website blog posts scheduled. Schedule a post from{" "}
             <Link href="/cms" style={{ color: "var(--accent)" }}>Website</Link>.
           </div>
@@ -287,10 +287,10 @@ export function ScheduleBoard({
           <div style={{ display: "grid", gap: 8 }}>
             {blogs.map((b) => (
               <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
-                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ minWidth: 180, fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   <Link href={b.href} style={{ color: "inherit", textDecoration: "none" }}>{b.title}</Link>
                 </div>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
                   {b.scheduledFor ? when(b.scheduledFor) : "no time"}
                 </div>
                 <Badge tone="amber">scheduled</Badge>
@@ -303,10 +303,10 @@ export function ScheduleBoard({
       <Card style={{ padding: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <MessageSquare size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Scheduled WhatsApp broadcasts</strong>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Scheduled WhatsApp broadcasts</strong>
         </div>
         {whatsapp.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
             No WhatsApp broadcasts scheduled. Schedule one under{" "}
             <Link href="/campaigns/whatsapp" style={{ color: "var(--accent)" }}>WhatsApp broadcasts</Link>.
           </div>
@@ -314,10 +314,10 @@ export function ScheduleBoard({
           <div style={{ display: "grid", gap: 8 }}>
             {whatsapp.map((w) => (
               <div key={w.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", flexWrap: "wrap" }}>
-                <div style={{ minWidth: 180, fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ minWidth: 180, fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   <Link href={`/campaigns/whatsapp/${w.id}`} style={{ color: "inherit", textDecoration: "none" }}>{w.name}</Link>
                 </div>
-                <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+                <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
                   {w.sendAt ? when(w.sendAt) : "no time"}
                 </div>
                 <Badge tone="amber">scheduled</Badge>

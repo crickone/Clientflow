@@ -240,7 +240,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
               <div
                 style={{
                   fontFamily: "var(--font-heading), sans-serif",
-                  fontSize: 21,
+                  fontSize: 22,
                   textTransform: "uppercase",
                   color: "var(--text-primary)",
                 }}
@@ -250,7 +250,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
               <div
                 style={{
                   fontFamily: "var(--font-mono), ui-monospace, monospace",
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   color: "var(--text-tertiary)",
                 }}
               >
@@ -268,7 +268,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
                 <div
                   style={{
                     fontFamily: "var(--font-mono), ui-monospace, monospace",
-                    fontSize: 10.5,
+                    fontSize: 11.5,
                     letterSpacing: "0.14em",
                     textTransform: "uppercase",
                     color: "var(--accent-ink)",
@@ -279,7 +279,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
                 <div
                   style={{
                     fontFamily: "var(--font-heading), sans-serif",
-                    fontSize: 21,
+                    fontSize: 22,
                     textTransform: "uppercase",
                     color: "var(--text-primary)",
                     marginTop: 6,
@@ -366,7 +366,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
                       <div style={{ paddingBottom: isLastRow ? 0 : 20, minWidth: 0 }}>
                         <div
                           style={{
-                            fontSize: 13.5,
+                            fontSize: 14.5,
                             fontWeight: status === "pending" ? 400 : 500,
                             color:
                               status === "pending"
@@ -379,7 +379,7 @@ export function ScanningProgress({ active, result, onFinished, trackedCount }: S
                         >
                           {step.label}
                         </div>
-                        <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>{step.detail}</div>
+                        <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{step.detail}</div>
                         {status === "active" && !reduceMotion && (
                           <span className="ai-shimmer" aria-hidden style={{ display: "block", width: 72, marginTop: 7 }} />
                         )}

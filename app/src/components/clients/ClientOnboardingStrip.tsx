@@ -178,10 +178,10 @@ export function ClientOnboardingStrip({
             <Sparkles size={13} />
           </span>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+            <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
               {allDone ? `${clientName} is fully onboarded` : `Quick setup for ${clientName}`}
             </div>
-            <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
               {doneCount} of {steps.length} complete — finish onboarding right here without switching tabs.
             </div>
           </div>
@@ -346,7 +346,7 @@ function DonePill({ label }: { label: string }) {
         background: "color-mix(in srgb, var(--success) 13%, transparent)",
         border: "1px solid color-mix(in srgb, var(--success) 32%, transparent)",
         color: "var(--success)",
-        fontSize: 12.5,
+        fontSize: 13.5,
         fontWeight: 600,
       }}
     >
@@ -392,7 +392,7 @@ function stepBtnStyle(active: boolean): React.CSSProperties {
     border: `1px solid ${active ? "var(--accent)" : "var(--field-border)"}`,
     background: active ? "var(--accent-soft)" : "var(--surface-2)",
     color: active ? "var(--accent-ink)" : "var(--text-primary)",
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: 500,
     fontFamily: "inherit",
     cursor: "pointer",
@@ -406,6 +406,6 @@ const inlineSelect: React.CSSProperties = {
   borderRadius: "var(--radius)",
   padding: "7px 10px",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   fontFamily: "inherit",
 };

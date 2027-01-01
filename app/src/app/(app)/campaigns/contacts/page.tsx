@@ -77,7 +77,7 @@ export default async function ContactsPage() {
         />
       ) : (
         <>
-          <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginBottom: 12 }}>
+          <div style={{ color: "var(--text-tertiary)", fontSize: 14, marginBottom: 12 }}>
             {total.toLocaleString()} contact{total === 1 ? "" : "s"}
             {total > rows.length ? ` · showing the most recent ${rows.length.toLocaleString()}` : ""}
           </div>

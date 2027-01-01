@@ -110,7 +110,7 @@ export function BookingsTable({
         </div>
       </div>
 
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{filtered.length} bookings</div>
+      <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{filtered.length} bookings</div>
 
       {/* table */}
       <div
@@ -131,7 +131,7 @@ export function BookingsTable({
               <div style={{ textAlign: "right" }}>Attendance</div>
             </div>
             {filtered.length === 0 && (
-              <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 13 }}>
+              <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14 }}>
                 No bookings in this range.
               </div>
             )}
@@ -145,13 +145,13 @@ export function BookingsTable({
                     </Link>
                   </div>
                   <div style={cellClip}>{r.sessionName}</div>
-                  <div style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 13.5 }}>
                     {fmtDate(r.sessionDate)}{" "}
                     <span style={{ color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
                       {r.startTime}
                     </span>
                   </div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, fontFamily: "var(--font-mono), monospace" }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13, fontFamily: "var(--font-mono), monospace" }}>
                     {fmtDateTime(r.bookedOn)}
                   </div>
                   <div>
@@ -174,7 +174,7 @@ export function BookingsTable({
                             border: "1px solid var(--hairline)",
                             background: "var(--surface-2)",
                             color: "var(--text-primary)",
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             fontWeight: 500,
                             cursor: pending ? "not-allowed" : "pointer",
                             opacity: pending ? 0.5 : 1,
@@ -237,7 +237,7 @@ export function BookingsTable({
                           color: "var(--text-secondary)",
                           cursor: pending ? "not-allowed" : "pointer",
                           opacity: pending ? 0.5 : 1,
-                          fontSize: 11,
+                          fontSize: 12,
                           padding: "4px 10px",
                           transition: "opacity 0.15s var(--ease)",
                         }}
@@ -316,11 +316,11 @@ const gridRow: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "transparent",
-  fontSize: 12.5,
+  fontSize: 13.5,
   fontWeight: 500,
   color: "var(--text-tertiary)",
 };
@@ -333,7 +333,7 @@ const filterLabel: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
-  fontSize: 12,
+  fontSize: 13,
   color: "var(--text-tertiary)",
 };
 const dateInput: React.CSSProperties = {
@@ -343,5 +343,5 @@ const dateInput: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

@@ -191,7 +191,7 @@ function AdCard({
       <div className="mres-ad-footer">
         <span
           style={{
-            fontSize: 10.5,
+            fontSize: 11.5,
             color: "var(--text-tertiary)",
             fontFamily: "var(--font-mono), ui-monospace, monospace",
             minWidth: 0,
@@ -288,7 +288,7 @@ export function CompetitorDetail({
             >
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   fontFamily: "var(--font-mono), ui-monospace, monospace",
                 }}
@@ -298,7 +298,7 @@ export function CompetitorDetail({
                   : "No ratings captured yet — check back after the next scan."}
               </span>
               {latest?.ratingMilli != null && (
-                <span style={{ fontSize: 13, color: "var(--text-primary)", fontWeight: 600 }}>
+                <span style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 600 }}>
                   <Star size={12} fill="currentColor" style={{ display: "inline", verticalAlign: -1, marginRight: 3 }} />
                   {(latest.ratingMilli / 1000).toFixed(1)} now
                 </span>
@@ -310,26 +310,26 @@ export function CompetitorDetail({
           {parsedThemes ? (
             <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
               {parsedThemes.themes.map((t, i) => (
-                <li key={i} style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                <li key={i} style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
                   {t}
                 </li>
               ))}
             </ul>
           ) : (
-            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>Themes generate on your next scan.</p>
+            <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>Themes generate on your next scan.</p>
           )}
         </div>
 
         <div>
           <CardLabel style={{ marginTop: 0 }}>Recent reviews</CardLabel>
           {reviews.length === 0 ? (
-            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>No reviews captured yet.</p>
+            <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>No reviews captured yet.</p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {reviews.slice(0, MAX_REVIEWS_SHOWN).map((r) => (
                 <div key={r.externalReviewId} className="mres-review">
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)" }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
                       {r.author || "Anonymous"}
                     </span>
                     {r.ratingMilli != null && (
@@ -341,7 +341,7 @@ export function CompetitorDetail({
                   </div>
                   <p
                     style={{
-                      fontSize: 12.5,
+                      fontSize: 13.5,
                       color: "var(--text-secondary)",
                       lineHeight: 1.5,
                       margin: 0,
@@ -362,7 +362,7 @@ export function CompetitorDetail({
         <CardLabel style={{ marginTop: 0 }}>Ads</CardLabel>
         {ads.length > 0 ? (
           <>
-            <p style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.55, margin: "0 0 14px" }}>
+            <p style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.55, margin: "0 0 14px" }}>
               {parsedAdAngle ? parsedAdAngle.angle : "Their ad angle appears after the next scan."}
             </p>
             {/* Exact Page-ID ad matching, Task 2: once linked, `ads` above is
@@ -383,7 +383,7 @@ export function CompetitorDetail({
               >
                 <span
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     color: "var(--text-tertiary)",
                     fontFamily: "var(--font-mono), ui-monospace, monospace",
                   }}
@@ -413,11 +413,11 @@ export function CompetitorDetail({
             </div>
           </>
         ) : adLibraryConfigured ? (
-          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>No active ads found for this competitor.</p>
+          <p style={{ fontSize: 14, color: "var(--text-tertiary)", margin: 0 }}>No active ads found for this competitor.</p>
         ) : (
           <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
             <Key size={13} color="var(--text-tertiary)" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden />
-            <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
+            <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
               Connect the Meta Ad Library (<code style={{ fontFamily: "var(--font-mono), ui-monospace, monospace" }}>META_AD_LIBRARY_TOKEN</code>) to see competitors&apos; Facebook & Instagram ads.
             </p>
           </div>

@@ -207,7 +207,7 @@ export function ClientCard({ clients, mode, onMode, clientId, onClientId, walkIn
                 gap: 6,
               }}
             >
-              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
                 Already a {member}? Select their existing profile so reminders and history stay linked:
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

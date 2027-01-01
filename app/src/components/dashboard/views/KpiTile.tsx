@@ -35,7 +35,7 @@ export function KpiTile({
           <CountUp value={value} />
         </CardValue>
       ) : (
-        <div style={{ color: "var(--text-secondary)", fontSize: 15, fontWeight: 500, padding: "6px 0 2px" }}>{value}</div>
+        <div style={{ color: "var(--text-secondary)", fontSize: 16, fontWeight: 500, padding: "6px 0 2px" }}>{value}</div>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
         {delta != null && (
@@ -44,7 +44,7 @@ export function KpiTile({
             {Math.abs(delta)}%
           </span>
         )}
-        {sub && <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>{sub}</span>}
+        {sub && <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>{sub}</span>}
       </div>
       {spark && <Sparkline points={spark} />}
     </>

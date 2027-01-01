@@ -990,21 +990,21 @@ export default async function CampaignDetailPage(props: { params: Promise<{ id: 
             <div className="ch-score">
               <div>
                 <CardLabel>Leads</CardLabel>
-                <CardValue style={{ fontSize: 20 }}>{scoreboard.leads}</CardValue>
+                <CardValue style={{ fontSize: 21 }}>{scoreboard.leads}</CardValue>
               </div>
               {hasConverts && (
                 <>
                   <div>
                     <CardLabel>Converts</CardLabel>
-                    <CardValue style={{ fontSize: 20 }}>{scoreboard.converts}</CardValue>
+                    <CardValue style={{ fontSize: 21 }}>{scoreboard.converts}</CardValue>
                   </div>
                   <div>
                     <CardLabel>CAC</CardLabel>
-                    <CardValue style={{ fontSize: 20 }}>{scoreboard.cacCents === null ? "—" : formatCentsEur(scoreboard.cacCents)}</CardValue>
+                    <CardValue style={{ fontSize: 21 }}>{scoreboard.cacCents === null ? "—" : formatCentsEur(scoreboard.cacCents)}</CardValue>
                   </div>
                   <div>
                     <CardLabel>ROAS</CardLabel>
-                    <CardValue style={{ fontSize: 20 }}>{scoreboard.roas === null ? "—" : `${scoreboard.roas.toFixed(1)}×`}</CardValue>
+                    <CardValue style={{ fontSize: 21 }}>{scoreboard.roas === null ? "—" : `${scoreboard.roas.toFixed(1)}×`}</CardValue>
                   </div>
                 </>
               )}

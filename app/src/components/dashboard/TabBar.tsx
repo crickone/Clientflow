@@ -166,7 +166,7 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
                   borderRadius: "var(--radius)",
                   border: 0,
                   cursor: "pointer",
-                  fontSize: 13.5,
+                  fontSize: 14.5,
                   fontWeight: 500,
                   background: i === active ? "var(--surface-2)" : "transparent",
                   color: i === active ? "var(--text-primary)" : "var(--text-secondary)",
@@ -285,7 +285,7 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
           </div>
         )}
       </div>
-      {error && !adding && !renaming && <div style={{ color: "#ef4444", fontSize: 13, marginTop: 8 }}>{error}</div>}
+      {error && !adding && !renaming && <div style={{ color: "#ef4444", fontSize: 14, marginTop: 8 }}>{error}</div>}
 
       {/* Add a tab */}
       <Dialog open={adding} onOpenChange={setAdding}>
@@ -307,14 +307,14 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
                   style={{ textAlign: "left", padding: 14, borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "transparent", cursor: "pointer" }}
                 >
                   <Icon size={18} color="var(--accent)" />
-                  <div style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500, marginTop: 8 }}>{p.name}</div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, marginTop: 4 }}>{p.description}</div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 11.5, marginTop: 8 }}>{p.count} widgets</div>
+                  <div style={{ color: "var(--text-primary)", fontSize: 15, fontWeight: 500, marginTop: 8 }}>{p.name}</div>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, marginTop: 4 }}>{p.description}</div>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, marginTop: 8 }}>{p.count} widgets</div>
                 </button>
               );
             })}
           </div>
-          {error && <div role="alert" style={{ color: "#ef4444", fontSize: 13, marginTop: 12 }}>{error}</div>}
+          {error && <div role="alert" style={{ color: "#ef4444", fontSize: 14, marginTop: 12 }}>{error}</div>}
           <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "flex-end" }}>
             <Button
               variant="ghost"
@@ -350,7 +350,7 @@ export function TabBar({ tabs, active, rangeKey, rangeLabel, isAdmin, source, pr
               value={renaming?.name ?? ""}
               onChange={(e) => setRenaming((r) => (r ? { ...r, name: e.target.value } : r))}
             />
-            {error && <div role="alert" style={{ color: "#ef4444", fontSize: 13, marginTop: 10 }}>{error}</div>}
+            {error && <div role="alert" style={{ color: "#ef4444", fontSize: 14, marginTop: 10 }}>{error}</div>}
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
               <Button type="submit" loading={pending}>Save</Button>
             </div>

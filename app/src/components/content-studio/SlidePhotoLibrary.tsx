@@ -145,7 +145,7 @@ export function SlidePhotoLibrary({
         >
           <span
             style={{
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 600,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -185,7 +185,7 @@ export function SlidePhotoLibrary({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   fontWeight: 400,
                   color: "var(--text-secondary)",
                   textTransform: "none",
@@ -240,7 +240,7 @@ export function SlidePhotoLibrary({
             comes and goes is harder to hit than one that stays put. */}
         {slots.length > 1 && (
           <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>Replacing</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Replacing</span>
             {slots.map((s, i) => (
               <Button
                 key={s}
@@ -268,7 +268,7 @@ export function SlidePhotoLibrary({
             the Redesign Slide button; promising a durable undo here would be
             the only new thing about it. */}
         {redesignsOnPick && assets.length > 0 && !applying && (
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
             This slide has no photo in it. Picking one asks Adonis to redesign
             it around your photo.
           </div>
@@ -280,7 +280,7 @@ export function SlidePhotoLibrary({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                fontSize: 11.5,
+                fontSize: 12.5,
                 color: "var(--text-secondary)",
               }}
             >
@@ -319,7 +319,7 @@ export function SlidePhotoLibrary({
             alignSelf: "start",
             textAlign: "center",
             color: "var(--text-tertiary)",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           <ImageIcon

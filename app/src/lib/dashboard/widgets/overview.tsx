@@ -478,7 +478,7 @@ export const OVERVIEW_WIDGETS = {
               <span
                 style={{
                   fontFamily: "var(--font-mono), monospace",
-                  fontSize: 10.5,
+                  fontSize: 11.5,
                   letterSpacing: "0.06em",
                   textTransform: "uppercase",
                   color: "var(--text-tertiary)",

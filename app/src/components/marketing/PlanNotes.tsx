@@ -48,7 +48,7 @@ export function MonthNote({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="What's happening this month?"
-          style={{ minHeight: 64, fontSize: 12.5, padding: "9px 11px" }}
+          style={{ minHeight: 64, fontSize: 13.5, padding: "9px 11px" }}
         />
         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
           <Button

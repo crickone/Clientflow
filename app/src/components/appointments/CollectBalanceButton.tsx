@@ -89,7 +89,7 @@ export function CollectBalanceButton({ appointmentId, balanceDueEur }: Props) {
             style={{
               padding: "5px 10px",
               borderRadius: 999,
-              fontSize: 12.5,
+              fontSize: 13.5,
               fontWeight: 500,
               cursor: "pointer",
               border: method === m ? "1px solid var(--accent)" : "1px solid var(--hairline-strong)",
@@ -108,7 +108,7 @@ export function CollectBalanceButton({ appointmentId, balanceDueEur }: Props) {
         min="0.01"
         value={amount}
         onChange={(e) => setAmount(e.target.value)}
-        style={{ width: 96, height: 32, fontSize: 13 }}
+        style={{ width: 96, height: 32, fontSize: 14 }}
       />
       <Button size="sm" disabled={submitting} onClick={submit}>
         {submitting ? "Saving…" : "Mark paid"}

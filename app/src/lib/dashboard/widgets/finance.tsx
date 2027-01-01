@@ -38,7 +38,7 @@ const payments = (ctx: WidgetCtx, previous = false) => {
 };
 
 const noData = (text: string) => (
-  <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{text}</div>
+  <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{text}</div>
 );
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -125,7 +125,7 @@ export const FINANCE_WIDGETS = {
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <DonutView data={d.data} valuePrefix={d.symbol} locale={d.locale} empty="No payments in this period." />
         {d.redemptionNote && (
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{d.redemptionNote}</div>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{d.redemptionNote}</div>
         )}
       </div>
     ),

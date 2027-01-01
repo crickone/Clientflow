@@ -100,7 +100,7 @@ export function CoverImageField({
                 style={{
                   width: "auto",
                   padding: "0 12px",
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 500,
                 }}
               >
@@ -114,7 +114,7 @@ export function CoverImageField({
             display: "inline-flex",
             alignItems: "center",
             gap: 5,
-            fontSize: 11,
+            fontSize: 12,
             color: "var(--text-tertiary)",
           }}
         >

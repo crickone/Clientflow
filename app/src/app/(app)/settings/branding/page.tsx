@@ -27,10 +27,10 @@ export default async function BrandingSettingsPage() {
         subtitle="Your business logo, content fonts, and the AI image style used for AI-generated post imagery."
         actions={
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-            <Link href="/settings/design" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+            <Link href="/settings/design" style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}>
               Design direction
             </Link>
-            <Link href="/my-app" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+            <Link href="/my-app" style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}>
               Brand accent & Client app
             </Link>
           </div>

@@ -72,7 +72,7 @@ export function WorkoutProgramsView({ programs }: { programs: ProgramRow[] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {programs.length} program{programs.length === 1 ? "" : "s"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -158,18 +158,18 @@ function ProgramRowItem({ program, onGo }: { program: ProgramRow; onGo: () => vo
       }}
     >
       <button onClick={onGo} style={titleCell} title="Open program">
-        <span style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{program.title}</span>
+        <span style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{program.title}</span>
         {program.type !== "upload" && (
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
             {program.exerciseCount} exercise{program.exerciseCount === 1 ? "" : "s"}
           </span>
         )}
       </button>
       <div style={cellMuted}>{fmtDate(program.createdAt)}</div>
       <div>
-        <span style={{ fontSize: 12.5, color: "var(--accent-ink)" }}>{PROGRAM_TYPE_LABEL[program.type]}</span>
+        <span style={{ fontSize: 13.5, color: "var(--accent-ink)" }}>{PROGRAM_TYPE_LABEL[program.type]}</span>
       </div>
-      <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 12.5, color: "var(--text-secondary)" }}>
+      <div style={{ fontFamily: "var(--font-mono), monospace", fontSize: 13.5, color: "var(--text-secondary)" }}>
         {isUpload ? "—" : lengthLabel(program.weekCount, program.dayCount)}
       </div>
       <div>
@@ -185,7 +185,7 @@ function ProgramRowItem({ program, onGo }: { program: ProgramRow; onGo: () => vo
       </div>
       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
         {program.tags.length === 0 ? (
-          <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>—</span>
+          <span style={{ color: "var(--text-tertiary)", fontSize: 13.5 }}>—</span>
         ) : (
           program.tags.slice(0, 3).map((t) => (
             <span key={t} style={pill("var(--surface-2)", "var(--text-secondary)")}>
@@ -351,7 +351,7 @@ function TypeCard({
       <div style={{ color: "var(--accent-ink)", height: 26, display: "flex", alignItems: "center" }}>{icon}</div>
       <div
         style={{
-          fontSize: 14.5,
+          fontSize: 15.5,
           fontWeight: 600,
           color: "var(--text-primary)",
           whiteSpace: "nowrap",
@@ -361,7 +361,7 @@ function TypeCard({
       >
         {title}
       </div>
-      <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, minHeight: 38, flex: 1 }}>{desc}</div>
+      <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.5, minHeight: 38, flex: 1 }}>{desc}</div>
       <Button onClick={onClick} variant="outline" style={{ width: "100%", justifyContent: "center", marginTop: 8, whiteSpace: "normal", minHeight: 38 }}>
         {cta}
       </Button>
@@ -372,7 +372,7 @@ function TypeCard({
 function pill(bg: string, fg: string): React.CSSProperties {
   return {
     display: "inline-block",
-    fontSize: 10.5,
+    fontSize: 11.5,
     textTransform: "uppercase",
     letterSpacing: "0.04em",
     fontFamily: "var(--font-mono), monospace",
@@ -390,11 +390,11 @@ const row: React.CSSProperties = {
   padding: "12px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -411,4 +411,4 @@ const titleCell: React.CSSProperties = {
   minWidth: 0,
   padding: 0,
 };
-const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };
+const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 13.5 };

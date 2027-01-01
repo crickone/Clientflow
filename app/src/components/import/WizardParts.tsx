@@ -21,7 +21,7 @@ export function Stepper({ step, labels }: { step: number; labels: readonly strin
               display: "flex",
               alignItems: "center",
               gap: 7,
-              fontSize: 12.5,
+              fontSize: 13.5,
               color: active ? "var(--text-primary)" : done ? "var(--text-secondary)" : "var(--text-tertiary)",
             }}
           >
@@ -32,7 +32,7 @@ export function Stepper({ step, labels }: { step: number; labels: readonly strin
                 borderRadius: 999,
                 display: "grid",
                 placeItems: "center",
-                fontSize: 11,
+                fontSize: 12,
                 background: active ? "var(--accent)" : done ? "rgba(34,197,94,0.16)" : "var(--surface-2)",
                 color: active ? "#0a0a0c" : done ? "#22c55e" : "var(--text-tertiary)",
                 border: "1px solid var(--hairline)",
@@ -57,18 +57,18 @@ export function Stat({ label, tone }: { label: string; tone: "good" | "bad" | "m
     accent: { bg: "rgba(201,162,76,0.14)", fg: "var(--accent)" },
   }[tone];
   return (
-    <span style={{ fontSize: 12.5, fontWeight: 500, padding: "4px 10px", borderRadius: 7, background: c.bg, color: c.fg }}>
+    <span style={{ fontSize: 13.5, fontWeight: 500, padding: "4px 10px", borderRadius: 7, background: c.bg, color: c.fg }}>
       {label}
     </span>
   );
 }
 
 export function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{children}</div>;
+  return <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{children}</div>;
 }
 export function Warn({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: 12, fontSize: 12.5, color: "#fbbf24", background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", padding: "8px 12px", borderRadius: "var(--radius)" }}>
+    <div style={{ marginTop: 12, fontSize: 13.5, color: "#fbbf24", background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", padding: "8px 12px", borderRadius: "var(--radius)" }}>
       {children}
     </div>
   );
@@ -98,7 +98,7 @@ export const dropzone: React.CSSProperties = {
   cursor: "pointer",
   background: "var(--surface-2)",
 };
-export const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.55, margin: 0 };
+export const hint: React.CSSProperties = { fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.55, margin: 0 };
 export const select: React.CSSProperties = {
   height: 36,
   padding: "0 10px",
@@ -106,5 +106,5 @@ export const select: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

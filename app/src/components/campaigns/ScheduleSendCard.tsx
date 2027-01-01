@@ -72,12 +72,12 @@ export function ScheduleSendCard({
     <Card style={{ padding: 20, marginTop: 24, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <CalendarClock size={16} strokeWidth={1.75} />
-        <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Send later</strong>
+        <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Send later</strong>
       </div>
 
       {scheduled ? (
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+          <span style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
             Sends on <strong style={{ color: "var(--text-primary)" }}>{new Date(scheduledAt!).toLocaleString("en-IE")}</strong>. The usual checks run at that time.
           </span>
           <Button variant="outline" onClick={unschedule} disabled={pending}>
@@ -87,7 +87,7 @@ export function ScheduleSendCard({
       ) : (
         <>
           {lastError && (
-            <div style={{ fontSize: 12.5, color: "var(--danger, #e5484d)", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13.5, color: "var(--danger, #e5484d)", lineHeight: 1.5 }}>
               The last scheduled send did not go: {lastError}
             </div>
           )}
@@ -100,7 +100,7 @@ export function ScheduleSendCard({
               {pending ? <Loader2 size={14} className="spin" /> : <CalendarClock size={14} />} Schedule send
             </Button>
           </div>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
             Save the draft first. Sending needs a verified domain and enough credits at send time; if a check fails the campaign returns to draft with the reason shown here.
           </div>
         </>

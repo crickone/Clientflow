@@ -199,7 +199,7 @@ export function DetailedBuilder({ initial, exercises, draftKey }: { initial: Pro
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 25, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Create a"} Program
         </h1>
       </div>
@@ -235,7 +235,7 @@ export function DetailedBuilder({ initial, exercises, draftKey }: { initial: Pro
                 type="button"
                 onClick={() => selectWeek(w)}
                 aria-pressed={w === week}
-                style={{ ...tabStyle(w === week), font: "inherit", fontSize: 13, color: w === week ? "var(--accent-ink)" : "var(--text-secondary)" }}
+                style={{ ...tabStyle(w === week), font: "inherit", fontSize: 14, color: w === week ? "var(--accent-ink)" : "var(--text-secondary)" }}
               >
                 Week {w}
               </button>
@@ -291,7 +291,7 @@ export function DetailedBuilder({ initial, exercises, draftKey }: { initial: Pro
                 }}
                 style={tabStyle(active)}
               >
-                <span style={{ fontSize: 13, color: active ? "var(--accent-ink)" : "var(--text-secondary)" }}>{d.name || `Day ${n + 1}`}</span>
+                <span style={{ fontSize: 14, color: active ? "var(--accent-ink)" : "var(--text-secondary)" }}>{d.name || `Day ${n + 1}`}</span>
                 {weekIdxs.length > 1 && (
                   <button onClick={(e) => { e.stopPropagation(); removeDay(i); }} aria-label="Remove day" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer", display: "inline-flex" }}>
                     <X size={13} />
@@ -318,7 +318,7 @@ export function DetailedBuilder({ initial, exercises, draftKey }: { initial: Pro
             <Label>Total volume sets</Label>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
               {volume.map((v) => (
-                <span key={v.group} style={{ fontSize: 12, padding: "3px 9px", borderRadius: 999, background: "rgba(34,197,94,0.12)", color: "#22c55e" }}>
+                <span key={v.group} style={{ fontSize: 13, padding: "3px 9px", borderRadius: 999, background: "rgba(34,197,94,0.12)", color: "#22c55e" }}>
                   {v.group} {v.sets}
                 </span>
               ))}
@@ -333,11 +333,11 @@ export function DetailedBuilder({ initial, exercises, draftKey }: { initial: Pro
         const labels = groupLabels(rows.map((r) => r.ex));
         return (
           <div key={sec.key} style={card}>
-            <div style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+            <div style={{ fontSize: 14, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
               {sec.label}
             </div>
             {rows.length === 0 && (
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>No exercises in this section yet.</div>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>No exercises in this section yet.</div>
             )}
             {rows.length > 0 && (
               // Horizontal scroll on narrow screens instead of crushing the name
@@ -497,9 +497,9 @@ function ExerciseRow({
                   }}
                 >
                   <span style={{ minWidth: 0, flex: 1, overflow: "hidden" }}>
-                    <span style={{ fontSize: 13, color: "var(--text-primary)" }}>{m.name}</span>
+                    <span style={{ fontSize: 14, color: "var(--text-primary)" }}>{m.name}</span>
                     {m.muscleGroups.length > 0 && (
-                      <span style={{ marginLeft: 8, fontSize: 11, color: "var(--text-tertiary)" }}>{m.muscleGroups.join(", ")}</span>
+                      <span style={{ marginLeft: 8, fontSize: 12, color: "var(--text-tertiary)" }}>{m.muscleGroups.join(", ")}</span>
                     )}
                   </span>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -556,7 +556,7 @@ function ExerciseRow({
                 type="button"
                 onClick={() => onPatch({ blockType: bt })}
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   padding: "2px 8px",
                   border: "none",
                   cursor: "pointer",
@@ -571,7 +571,7 @@ function ExerciseRow({
           })}
         </div>
         {ex.muscleGroups.map((g) => (
-          <span key={g} style={{ fontSize: 10.5, padding: "1px 7px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
+          <span key={g} style={{ fontSize: 11.5, padding: "1px 7px", borderRadius: 5, background: "var(--surface-2)", color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
             {g}
           </span>
         ))}
@@ -730,11 +730,11 @@ function NumCell({ value, onChange, placeholder, suffix }: { value: number; onCh
           border: "1px solid var(--hairline)",
           background: "var(--surface-2)",
           color: "var(--text-primary)",
-          fontSize: 12.5,
+          fontSize: 13.5,
           fontFamily: "var(--font-mono), monospace",
         }}
       />
-      {suffix && <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 11, color: "var(--text-tertiary)" }}>{suffix}</span>}
+      {suffix && <span style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", fontSize: 12, color: "var(--text-tertiary)" }}>{suffix}</span>}
     </div>
   );
 }
@@ -760,7 +760,7 @@ const condLabel: React.CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: 3,
-  fontSize: 11,
+  fontSize: 12,
   color: "var(--text-tertiary)",
 };
 
@@ -772,7 +772,7 @@ const condInput: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-2)",
   color: "var(--text-primary)",
-  fontSize: 12,
+  fontSize: 13,
 };
 
 /** The builder needs at least one day to show; a program with none gets one blank day. */
@@ -807,7 +807,7 @@ function ImportNotice({ file, lines, onDismiss }: { file: string | null; lines: 
         border: "1px solid var(--hairline)",
         borderRadius: "var(--radius)",
         background: "var(--surface-1)",
-        fontSize: 13.5,
+        fontSize: 14.5,
         color: "var(--text-secondary)",
       }}
     >

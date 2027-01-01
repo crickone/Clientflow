@@ -141,7 +141,7 @@ export const GOOGLE_WIDGETS = {
         failed(d.error)
       ) : (
         <>
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 10 }}>{d.month}</div>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginBottom: 10 }}>{d.month}</div>
           <BarListView rows={d.rows} empty="Google has not reported search terms for last month." />
         </>
       ),

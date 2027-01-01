@@ -44,7 +44,7 @@ export function ApiKeysManager({ keys }: { keys: ApiKeyRow[] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {keys.length === 0 && (
-        <Card style={{ padding: 22, color: "var(--text-secondary)", fontSize: 14 }}>
+        <Card style={{ padding: 22, color: "var(--text-secondary)", fontSize: 15 }}>
           No API keys yet. Create one to let an integration post leads into this
           account.
         </Card>
@@ -91,7 +91,7 @@ function KeyRow({ apiKey: k }: { apiKey: ApiKeyRow }) {
             style={{
               color: "var(--text-primary)",
               fontWeight: 500,
-              fontSize: 15,
+              fontSize: 16,
             }}
           >
             {k.label || "Untitled key"}
@@ -102,7 +102,7 @@ function KeyRow({ apiKey: k }: { apiKey: ApiKeyRow }) {
         <div
           style={{
             color: "var(--text-tertiary)",
-            fontSize: 12,
+            fontSize: 13,
             marginTop: 4,
           }}
         >
@@ -181,7 +181,7 @@ function CreateKeyButton() {
                 background: "rgba(251, 191, 36, 0.1)",
                 border: "1px solid rgba(251, 191, 36, 0.35)",
                 color: "#fbbf24",
-                fontSize: 13,
+                fontSize: 14,
                 lineHeight: 1.5,
                 padding: "10px 12px",
                 borderRadius: "var(--radius)",
@@ -209,7 +209,7 @@ function CreateKeyButton() {
                   overflowX: "auto",
                   whiteSpace: "nowrap",
                   fontFamily: "var(--font-mono), ui-monospace, monospace",
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-primary)",
                 }}
               >
@@ -239,7 +239,7 @@ function CreateKeyButton() {
                 autoFocus
                 disabled={pending}
               />
-              <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6 }}>
+              <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6 }}>
                 A name to recognise this key in the list. It doesn&apos;t affect
                 what the key can do.
               </div>
@@ -291,7 +291,7 @@ function RevokeKeyButton({ apiKey: k }: { apiKey: ApiKeyRow }) {
         </DialogTrigger>
       </Tooltip>
       <DialogContent title="Revoke API key" description={k.label || k.prefix + "…"} width={420}>
-        <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.5 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.5 }}>
           Any integration using this key will immediately start getting{" "}
           <strong>401 Unauthorized</strong>. This can&apos;t be undone — you&apos;d
           need to create a new key. Leads already received are unaffected.
@@ -332,7 +332,7 @@ function ScopeSelect({
         borderRadius: "var(--radius)",
         padding: "10px 14px",
         color: "var(--text-primary)",
-        fontSize: 14,
+        fontSize: 15,
         outline: "none",
         fontFamily: "inherit",
       }}

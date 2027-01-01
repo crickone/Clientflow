@@ -161,7 +161,7 @@ export function ConversationThread({
         }}
       >
         {messages.length === 0 ? (
-          <div style={{ margin: "auto", color: "var(--text-tertiary)", fontSize: 14 }}>{emptyHint}</div>
+          <div style={{ margin: "auto", color: "var(--text-tertiary)", fontSize: 15 }}>{emptyHint}</div>
         ) : (
           messages.map((m) => {
             const at = new Date((m.sentAt ?? m.createdAt) as string | Date);
@@ -174,10 +174,10 @@ export function ConversationThread({
             return (
               <div key={m.id} style={{ display: "contents" }}>
                 {divider && (
-                  <div style={{ alignSelf: "center", margin: "10px 0 6px", fontSize: 11, color: "var(--text-tertiary)", letterSpacing: "0.04em" }}>{divider}</div>
+                  <div style={{ alignSelf: "center", margin: "10px 0 6px", fontSize: 12, color: "var(--text-tertiary)", letterSpacing: "0.04em" }}>{divider}</div>
                 )}
                 {isNote ? (
-                  <div style={{ alignSelf: "center", maxWidth: "80%", margin: "6px 0", fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center", whiteSpace: "pre-wrap" }}>
+                  <div style={{ alignSelf: "center", maxWidth: "80%", margin: "6px 0", fontSize: 13.5, color: "var(--text-tertiary)", textAlign: "center", whiteSpace: "pre-wrap" }}>
                     {m.media?.length ? <MessageBody content={m.content} media={m.media} /> : m.content}
                   </div>
                 ) : (
@@ -190,7 +190,7 @@ export function ConversationThread({
                         borderBottomRightRadius: inbound ? 18 : 6,
                         background: inbound ? "var(--surface-2)" : "var(--accent)",
                         color: inbound ? "var(--text-primary)" : "var(--accent-contrast)",
-                        fontSize: 14,
+                        fontSize: 15,
                         lineHeight: 1.5,
                         whiteSpace: "pre-wrap",
                         wordBreak: "break-word",
@@ -206,7 +206,7 @@ export function ConversationThread({
                         m.content
                       )}
                     </div>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 3, fontSize: 10.5, color: "var(--text-tertiary)" }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 3, fontSize: 11.5, color: "var(--text-tertiary)" }}>
                       {m.aiGenerated && !inbound && <span>AI</span>}
                       <span>{timeLabel(at)}</span>
                       {m.status && m.status !== "sent" && !inbound && (
@@ -255,7 +255,7 @@ export function ConversationThread({
           </Button>
         </div>
         {note && (
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
             {note}
             {noteLink ? (
               <>

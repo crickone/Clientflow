@@ -378,7 +378,7 @@ export function Sidebar({
     margin: "1px 0",
     borderRadius: "var(--radius)",
     fontFamily: "var(--font-body), sans-serif",
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: 500,
     letterSpacing: "-0.005em",
     transition: "background 0.15s var(--ease), color 0.15s var(--ease)",
@@ -428,7 +428,7 @@ export function Sidebar({
               background: "var(--accent-soft)",
               color: "var(--accent-ink)",
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 700,
               lineHeight: "17px",
               textAlign: "center",
@@ -483,7 +483,7 @@ export function Sidebar({
               background: "var(--accent-soft)",
               color: "var(--accent-ink)",
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 10,
+              fontSize: 11,
               fontWeight: 700,
               lineHeight: "18px",
               textAlign: "center",
@@ -643,10 +643,10 @@ export function Sidebar({
               </DropdownMenuTrigger>
               <DropdownMenuContent side="right" align="end" sideOffset={12} style={{ minWidth: 210 }}>
                 <div style={{ padding: "8px 10px 6px" }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                     {user.name || user.email}
                   </div>
-                  <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                     {user.email}
                   </div>
                 </div>
@@ -766,7 +766,7 @@ export function Sidebar({
               justifyContent: "center",
               color: "var(--text-primary)",
               fontFamily: "var(--font-mono), ui-monospace, monospace",
-              fontSize: 12,
+              fontSize: 13,
               flexShrink: 0,
             }}
           >
@@ -776,7 +776,7 @@ export function Sidebar({
             <div
               style={{
                 color: "var(--text-primary)",
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 500,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -790,7 +790,7 @@ export function Sidebar({
               style={{
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
                 color: "var(--text-tertiary)",
-                fontSize: 10,
+                fontSize: 11,
                 textTransform: "uppercase",
                 letterSpacing: "0.1em",
               }}
@@ -921,10 +921,10 @@ function RailAccountSwitcher({
                   {active && <Check size={14} strokeWidth={2} />}
                 </span>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {a.name}
                   </span>
-                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
+                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
                     {busy ? "Opening..." : a.role}
                   </span>
                 </span>
@@ -932,7 +932,7 @@ function RailAccountSwitcher({
             );
           })}
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12 }}>
+          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 13 }}>
             <Link href="/select-account">Manage accounts</Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -1001,10 +1001,10 @@ function AccountSwitcher({
                   {active && <Check size={14} strokeWidth={2} />}
                 </span>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 13, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {a.name}
                   </span>
-                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
+                  <span style={{ display: "block", fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
                     {busy ? "Opening..." : a.role}
                   </span>
                 </span>
@@ -1012,7 +1012,7 @@ function AccountSwitcher({
             );
           })}
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 12 }}>
+          <DropdownMenuItem asChild style={{ fontFamily: "var(--font-mono), ui-monospace, monospace", fontSize: 13 }}>
             <Link href="/select-account">Manage accounts</Link>
           </DropdownMenuItem>
         </DropdownMenuContent>

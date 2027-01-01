@@ -41,7 +41,7 @@ export default async function AdCampaignPage(
           linkedKit ? (
             <Link
               href={`/marketing/campaigns/${linkedKit.id}`}
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
             >
               Open campaign kit: {linkedKit.name}
             </Link>
@@ -49,7 +49,7 @@ export default async function AdCampaignPage(
         }
       />
       {campaign.status === "error" && campaign.error && (
-        <div style={{ marginBottom: 16, padding: 14, border: "1px solid var(--danger)", borderRadius: "var(--radius)", fontSize: 13.5, color: "var(--text-secondary)" }}>
+        <div style={{ marginBottom: 16, padding: 14, border: "1px solid var(--danger)", borderRadius: "var(--radius)", fontSize: 14.5, color: "var(--text-secondary)" }}>
           <strong style={{ color: "var(--text-primary)" }}>The last launch did not go through.</strong> Meta said: {campaign.error} Nothing was left running. Fix the plan below and launch again.
           {/* Every Page accepts Meta's lead ads terms once before its first lead
               ad; Meta's message names the problem but not where to fix it. */}

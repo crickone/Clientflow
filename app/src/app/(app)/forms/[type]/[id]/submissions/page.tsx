@@ -37,7 +37,7 @@ export default async function FormSubmissionsPage(props: { params: Promise<{ typ
           {submissions.map((s) => (
             <div key={s.id} style={cardStyle}>
               <div style={cardHeadStyle}>
-                <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+                <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                   {s.submitterName || s.submitterEmail || "Anonymous"}
                   {s.submitterName && s.submitterEmail && (
                     <span style={{ color: "var(--text-tertiary)", fontWeight: 400 }}> · {s.submitterEmail}</span>
@@ -46,7 +46,7 @@ export default async function FormSubmissionsPage(props: { params: Promise<{ typ
                 <div style={timestampStyle}>{fmtDate(s.createdAt)}</div>
               </div>
               {s.answers.length === 0 ? (
-                <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0 }}>No answers recorded.</p>
+                <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0 }}>No answers recorded.</p>
               ) : (
                 <dl style={dlStyle}>
                   {s.answers.map((a) => (
@@ -79,7 +79,7 @@ const emptyStyle: React.CSSProperties = {
   padding: "40px 16px",
   textAlign: "center",
   color: "var(--text-tertiary)",
-  fontSize: 13.5,
+  fontSize: 14.5,
   border: "1px solid var(--hairline)",
   borderRadius: "var(--radius)",
 };
@@ -100,7 +100,7 @@ const cardHeadStyle: React.CSSProperties = {
   flexWrap: "wrap",
 };
 const timestampStyle: React.CSSProperties = {
-  fontSize: 11.5,
+  fontSize: 12.5,
   color: "var(--text-tertiary)",
   fontFamily: "var(--font-mono), monospace",
 };
@@ -111,9 +111,9 @@ const dlStyle: React.CSSProperties = {
   margin: 0,
 };
 const dtStyle: React.CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   color: "var(--text-tertiary)",
 };
-const ddStyle: React.CSSProperties = { fontSize: 13.5, color: "var(--text-primary)", margin: 0, wordBreak: "break-word" };
+const ddStyle: React.CSSProperties = { fontSize: 14.5, color: "var(--text-primary)", margin: 0, wordBreak: "break-word" };

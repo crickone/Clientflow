@@ -75,7 +75,7 @@ export function SquadsView({ squads }: { squads: SquadSummary[] }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {/* Action toolbar */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
           {squads.length} active {squads.length === 1 ? "squad" : "squads"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -89,7 +89,7 @@ export function SquadsView({ squads }: { squads: SquadSummary[] }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search squads…"
-                style={{ paddingLeft: 34, paddingTop: 9, paddingBottom: 9, fontSize: 13.5 }}
+                style={{ paddingLeft: 34, paddingTop: 9, paddingBottom: 9, fontSize: 14.5 }}
               />
             </div>
           )}
@@ -143,7 +143,7 @@ export function SquadsView({ squads }: { squads: SquadSummary[] }) {
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: 600,
                         color: "var(--text-primary)",
                         whiteSpace: "nowrap",
@@ -153,7 +153,7 @@ export function SquadsView({ squads }: { squads: SquadSummary[] }) {
                     >
                       {s.name}
                     </div>
-                    <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
+                    <div style={{ fontSize: 14, color: "var(--text-secondary)", marginTop: 2 }}>
                       {GAA_CODE_LABEL[s.code]}
                       {s.ageGroup ? ` · ${s.ageGroup}` : ""}
                       {s.season ? ` · ${s.season}` : ""}
@@ -178,7 +178,7 @@ export function SquadsView({ squads }: { squads: SquadSummary[] }) {
                     marginTop: "auto",
                     borderTop: "1px solid var(--hairline)",
                     paddingTop: 12,
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     color: "var(--text-tertiary)",
                     display: "flex",
                     alignItems: "center",

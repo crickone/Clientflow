@@ -41,7 +41,7 @@ export default async function EditPostPage(
           linkedKit ? (
             <Link
               href={`/cms/${site.slug}/blog`}
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
             >
               All blog posts
             </Link>

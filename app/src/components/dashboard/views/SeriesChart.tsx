@@ -41,7 +41,7 @@ export function SeriesChart({ data, xKey, series, kind = "line", stacked, height
       <CartesianGrid vertical={false} stroke="var(--hairline)" />
       <XAxis
         dataKey={xKey}
-        tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+        tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
         tickFormatter={(v: string) => formatShortDateLabel(String(v))}
         axisLine={false}
         tickLine={false}
@@ -49,7 +49,7 @@ export function SeriesChart({ data, xKey, series, kind = "line", stacked, height
         minTickGap={18}
       />
       <YAxis
-        tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+        tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
         axisLine={false}
         tickLine={false}
         width={44}
@@ -70,7 +70,7 @@ export function SeriesChart({ data, xKey, series, kind = "line", stacked, height
   return (
     <div style={{ display: "grid", gap: 8, width: "100%", minWidth: 0 }}>
       {series.length > 1 && (
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, fontSize: 12, color: "var(--text-secondary)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, fontSize: 13, color: "var(--text-secondary)" }}>
           {series.map((s, i) => (
             <span key={s.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <span
@@ -101,7 +101,7 @@ export function SeriesChart({ data, xKey, series, kind = "line", stacked, height
                     value: `Avg ${decimals ? Number(singleBarAvg.toFixed(1)) : formatCompactNumber(Math.round(singleBarAvg))}`,
                     position: "insideTopRight",
                     fill: "var(--text-tertiary)",
-                    fontSize: 10.5,
+                    fontSize: 11.5,
                   }}
                 />
               )}

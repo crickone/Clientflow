@@ -41,11 +41,11 @@ export default async function VoucherStorePage() {
       <Card style={{ marginBottom: 20 }}>
         <CardLabel>Payments</CardLabel>
         {ready ? (
-          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.6 }}>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.6 }}>
             Payments go to your Stripe account{conn?.displayName ? ` (${conn.displayName})` : ""}. You keep everything except Stripe&apos;s own fee.
           </p>
         ) : (
-          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.6 }}>
+          <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.6 }}>
             Connect Stripe before the store can take payments. Until then it shows that you are not taking orders online.{" "}
             <Link href="/settings/integrations/stripe" style={{ color: "var(--text-primary)", textDecoration: "underline" }}>
               Connect Stripe
@@ -53,14 +53,14 @@ export default async function VoucherStorePage() {
           </p>
         )}
         {storeUrl && settings.enabled && (
-          <p style={{ margin: "12px 0 0", fontSize: 14 }}>
+          <p style={{ margin: "12px 0 0", fontSize: 15 }}>
             <a href={storeUrl} target="_blank" rel="noreferrer" style={{ color: "var(--text-primary)", display: "inline-flex", alignItems: "center", gap: 6 }}>
               Open your store <ExternalLink size={14} />
             </a>
           </p>
         )}
         {!site && (
-          <p style={{ margin: "12px 0 0", color: "var(--text-secondary)", fontSize: 14 }}>
+          <p style={{ margin: "12px 0 0", color: "var(--text-secondary)", fontSize: 15 }}>
             The store lives on your website, and this business has no website yet.
           </p>
         )}

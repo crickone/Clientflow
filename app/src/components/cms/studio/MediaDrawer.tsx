@@ -112,7 +112,7 @@ export function MediaDrawer({
       }}
     >
       <div style={{ padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-tertiary)" }}>
           Media library
         </span>
         <button
@@ -129,13 +129,13 @@ export function MediaDrawer({
           {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
           {uploading ? "Uploading…" : "Upload images"}
         </Button>
-        <p style={{ fontSize: 11, color: "var(--text-tertiary)", margin: "8px 2px 0", lineHeight: 1.5 }}>
+        <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "8px 2px 0", lineHeight: 1.5 }}>
           Click one to use it, or drag it onto any image on the page.
         </p>
       </div>
       <div style={{ overflowY: "auto", padding: "0 12px 12px" }}>
         {rows.length === 0 ? (
-          <p style={{ color: "var(--text-tertiary)", fontSize: 12, padding: "8px 2px" }}>
+          <p style={{ color: "var(--text-tertiary)", fontSize: 13, padding: "8px 2px" }}>
             No images yet — upload some to get started.
           </p>
         ) : (

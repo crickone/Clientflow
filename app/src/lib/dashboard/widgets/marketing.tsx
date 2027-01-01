@@ -105,7 +105,7 @@ export const MARKETING_WIDGETS = {
     },
     render: (rows: Record<string, string | number | null>[]) => (
       <div>
-        <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginBottom: 6 }}>All time</div>
+        <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginBottom: 6 }}>All time</div>
         <TableView
           columns={[
             { key: "Campaign", label: "Campaign" },
@@ -159,10 +159,10 @@ export const MARKETING_WIDGETS = {
     render: (d: { data: Record<string, string | number>[]; total: number; delta: number | null }) => {
       const deltaText = d.delta === null ? "" : ` (${d.delta > 0 ? "+" : ""}${d.delta}% vs previous period)`;
       return d.total === 0 && d.data.every((r) => r.Previous === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No website visitors recorded in this period.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No website visitors recorded in this period.</div>
       ) : (
         <div>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
+          <div style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 6 }}>
             {plural(d.total, "unique visitor", "unique visitors")}
             {deltaText}
           </div>

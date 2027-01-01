@@ -109,7 +109,7 @@ export function InboxAiSettingsForm({
             }}
           >
             <AlertTriangle size={16} color="var(--accent)" />
-            <div style={{ fontSize: 13, color: "var(--text-primary)" }}>
+            <div style={{ fontSize: 14, color: "var(--text-primary)" }}>
               Auto-reply won&rsquo;t send until your{" "}
               <Link
                 href="/settings/business"
@@ -137,7 +137,7 @@ export function InboxAiSettingsForm({
             <div
               style={{
                 color: "var(--text-secondary)",
-                fontSize: 13,
+                fontSize: 14,
                 marginTop: 2,
               }}
             >
@@ -198,7 +198,7 @@ export function InboxAiSettingsForm({
                   display: "flex",
                   alignItems: "center",
                   gap: 10,
-                  fontSize: 14,
+                  fontSize: 15,
                   color: "var(--text-primary)",
                   cursor: "pointer",
                 }}
@@ -245,7 +245,7 @@ export function InboxAiSettingsForm({
         <div
           style={{
             color: "var(--text-secondary)",
-            fontSize: 13,
+            fontSize: 14,
             marginBottom: 14,
           }}
         >
@@ -310,7 +310,7 @@ function TagGroup({
     <div>
       <div
         style={{
-          fontSize: 12.5,
+          fontSize: 13.5,
           fontWeight: 500,
           color: "var(--text-tertiary)",
           marginBottom: 8,
@@ -319,7 +319,7 @@ function TagGroup({
         {heading}
       </div>
       {tags.length === 0 ? (
-        <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>None.</div>
+        <div style={{ color: "var(--text-tertiary)", fontSize: 14 }}>None.</div>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {tags.map((t) => (

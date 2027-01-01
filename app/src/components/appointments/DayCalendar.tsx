@@ -271,7 +271,7 @@ export function DayCalendar({
             </Link>
             <span
               style={{
-                fontSize: 14,
+                fontSize: 15,
                 fontWeight: 600,
                 color: "var(--text-primary)",
                 padding: "0 8px",
@@ -421,7 +421,7 @@ export function DayCalendar({
                   <div style={{ minWidth: 0 }}>
                     <div
                       style={{
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: 600,
                         color: "var(--text-primary)",
                         whiteSpace: "nowrap",
@@ -432,7 +432,7 @@ export function DayCalendar({
                     >
                       {lane.label}
                     </div>
-                    <div style={{ fontSize: 10.5, color: "var(--text-tertiary)" }}>
+                    <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
                       {laneAppts.length === 0
                         ? "Open"
                         : `${laneAppts.length} ${laneAppts.length === 1 ? "booking" : "bookings"}`}
@@ -472,7 +472,7 @@ export function DayCalendar({
                     position: "absolute",
                     top: top - 6,
                     right: 6,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: "var(--font-mono), ui-monospace, monospace",
                     color: "var(--text-tertiary)",
                   }}
@@ -553,7 +553,7 @@ export function DayCalendar({
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      fontSize: 10,
+                      fontSize: 11,
                       textTransform: "uppercase",
                       letterSpacing: "0.1em",
                       color: "var(--text-tertiary)",
@@ -617,7 +617,7 @@ export function DayCalendar({
                                 {slice.block.reason}
                               </span>
                               {heightPx >= 34 && (
-                                <span className="appt-cal-block-label" style={{ opacity: 0.75, fontSize: 9.5 }}>
+                                <span className="appt-cal-block-label" style={{ opacity: 0.75, fontSize: 10.5 }}>
                                   {slice.block.startTime}–{slice.block.endTime} · {scopeLabel}
                                 </span>
                               )}

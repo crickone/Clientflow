@@ -130,21 +130,21 @@ export function FixturesView({
               <StatusPill tone={ev.kind === "match" ? "info" : "success"}>
                 {ev.kind === "match" ? `Match · ${ev.homeAway}` : "Pitch training"}
               </StatusPill>
-              <span style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 500 }}>{ev.squadName}</span>
+              <span style={{ fontSize: 14, color: "var(--text-secondary)", fontWeight: 500 }}>{ev.squadName}</span>
               {ev.competition && (
-                <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>· {ev.competition}</span>
+                <span style={{ fontSize: 14, color: "var(--text-tertiary)" }}>· {ev.competition}</span>
               )}
               {ev.teamSheetStatus === "published" && <StatusPill tone="success" dot>Team sheet live</StatusPill>}
             </div>
 
             <Link
               href={`/fixtures/${ev.id}`}
-              style={{ fontSize: 17, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none" }}
+              style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none" }}
             >
               {ev.title}
             </Link>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 13, color: "var(--text-secondary)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 14, color: "var(--text-secondary)" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Calendar size={13.5} style={{ color: "var(--text-tertiary)" }} />
                 {ev.date}
@@ -203,7 +203,7 @@ export function FixturesView({
             gap: 16,
             borderTop: "1px solid var(--hairline)",
             paddingTop: 10,
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontVariantNumeric: "tabular-nums",
             flexWrap: "wrap",
           }}
@@ -263,7 +263,7 @@ export function FixturesView({
                     padding: "6px 12px",
                     borderRadius: 7,
                     border: "none",
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: active ? 600 : 500,
                     background: active ? "var(--surface-3)" : "transparent",
                     color: active ? "var(--text-primary)" : "var(--text-secondary)",
@@ -311,7 +311,7 @@ export function FixturesView({
         <>
           {upcoming.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 Upcoming ({upcoming.length})
               </div>
               {upcoming.map(renderEventCard)}
@@ -320,7 +320,7 @@ export function FixturesView({
 
           {past.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-secondary)" }}>
                 Past & completed ({past.length})
               </div>
               {past.map(renderEventCard)}
@@ -360,7 +360,7 @@ export function FixturesView({
                       padding: "8px 12px",
                       borderRadius: 7,
                       border: "none",
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                       fontWeight: 600,
                       background: active ? "var(--accent-soft)" : "transparent",
                       color: active ? "var(--accent-ink)" : "var(--text-secondary)",

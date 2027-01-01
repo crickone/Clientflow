@@ -324,13 +324,13 @@ export function StudioShell({
         <Link
           href="/cms"
           className="nav-link"
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--text-secondary)", fontSize: 13, padding: "5px 8px", borderRadius: 6 }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--text-secondary)", fontSize: 14, padding: "5px 8px", borderRadius: 6 }}
         >
           <ArrowLeft size={16} /> Website
         </Link>
-        <strong style={{ fontSize: 14 }}>Visual editor</strong>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>{path}</span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, color: status.color }}>
+        <strong style={{ fontSize: 15 }}>Visual editor</strong>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 14 }}>{path}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13, color: status.color }}>
           {status.icon} {status.text}
         </span>
 
@@ -360,7 +360,7 @@ export function StudioShell({
             href={`/site/${siteSlug}${path === "/" ? "" : path}`}
             target="_blank"
             rel="noreferrer"
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "var(--text-secondary)" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, color: "var(--text-secondary)" }}
           >
             View <ExternalLink size={13} />
           </a>

@@ -113,7 +113,7 @@ const SELECT_STYLE: React.CSSProperties = {
   border: "1px solid var(--field-border)",
   borderRadius: "var(--radius-field)",
   color: "var(--text-primary)",
-  fontSize: 13.5,
+  fontSize: 14.5,
   outline: "none",
 };
 
@@ -619,7 +619,7 @@ export function OutreachHubClient({
                   }
                 }}
                 placeholder="e.g. dental clinic, pharmacy, accountancy"
-                style={{ padding: "9px 12px", minHeight: 38, fontSize: 13.5 }}
+                style={{ padding: "9px 12px", minHeight: 38, fontSize: 14.5 }}
               />
               <Button type="button" variant="outline" size="sm" onClick={addCustomKeyword} style={{ height: 38 }}>
                 <Plus size={14} /> Add
@@ -717,7 +717,7 @@ export function OutreachHubClient({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Local Offices - Clonmel"
-                  style={{ padding: "9px 12px", minHeight: 40, fontSize: 13.5 }}
+                  style={{ padding: "9px 12px", minHeight: 40, fontSize: 14.5 }}
                 />
               </div>
               <div>
@@ -727,7 +727,7 @@ export function OutreachHubClient({
                   value={locationQuery}
                   onChange={(e) => setLocationQuery(e.target.value)}
                   placeholder="e.g. Clonmel, Co. Tipperary"
-                  style={{ padding: "9px 12px", minHeight: 40, fontSize: 13.5 }}
+                  style={{ padding: "9px 12px", minHeight: 40, fontSize: 14.5 }}
                 />
               </div>
             </div>
@@ -735,7 +735,7 @@ export function OutreachHubClient({
             <div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
                 <Label htmlFor="outreach-radius">Search radius</Label>
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>
                   {radiusKm} km
                 </span>
               </div>
@@ -749,7 +749,7 @@ export function OutreachHubClient({
                 onChange={(e) => setRadiusKm(Number(e.target.value))}
                 style={{ width: "100%", accentColor: "var(--accent)" }}
               />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                 <span>5 km</span>
                 <span>25 km</span>
                 <span>50 km</span>
@@ -772,7 +772,7 @@ export function OutreachHubClient({
                     }
                   }}
                   placeholder="Add another business type"
-                  style={{ padding: "9px 12px", minHeight: 38, fontSize: 13.5 }}
+                  style={{ padding: "9px 12px", minHeight: 38, fontSize: 14.5 }}
                 />
                 <Button
                   type="button"
@@ -810,7 +810,7 @@ export function OutreachHubClient({
                 value={offerPitch}
                 onChange={(e) => setOfferPitch(e.target.value)}
                 placeholder="Describe what you offer local businesses (e.g. corporate wellness passes, subsidised staff memberships, team recovery sessions)."
-                style={{ minHeight: 104, padding: "10px 12px", fontSize: 13.5 }}
+                style={{ minHeight: 104, padding: "10px 12px", fontSize: 14.5 }}
               />
             </div>
 
@@ -838,7 +838,7 @@ export function OutreachHubClient({
                   max={14}
                   value={followUpGapDaysInput}
                   onChange={(e) => setFollowUpGapDaysInput(e.target.value)}
-                  style={{ padding: "8px 12px", minHeight: 40, fontSize: 13.5 }}
+                  style={{ padding: "8px 12px", minHeight: 40, fontSize: 14.5 }}
                 />
               </div>
               <div>
@@ -850,7 +850,7 @@ export function OutreachHubClient({
                   max={30}
                   value={dailySendCapInput}
                   onChange={(e) => setDailySendCapInput(e.target.value)}
-                  style={{ padding: "8px 12px", minHeight: 40, fontSize: 13.5 }}
+                  style={{ padding: "8px 12px", minHeight: 40, fontSize: 14.5 }}
                 />
               </div>
             </div>
@@ -902,7 +902,7 @@ export function OutreachHubClient({
                 value={supTarget}
                 onChange={(e) => setSupTarget(e.target.value)}
                 placeholder="e.g. info@acmelaw.ie or acmelaw.ie"
-                style={{ padding: "9px 12px", minHeight: 40, fontSize: 13.5 }}
+                style={{ padding: "9px 12px", minHeight: 40, fontSize: 14.5 }}
               />
             </div>
             <div style={{ flex: "0 1 180px", minWidth: 150 }}>
@@ -1126,7 +1126,7 @@ export function OutreachHubClient({
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: 4,
-                                fontSize: 12,
+                                fontSize: 13,
                                 color: "var(--danger)",
                               }}
                             >

@@ -85,7 +85,7 @@ export function ClientEmailPanel({
         <DropHint att={att} />
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Mail size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
             {clientEmail ? `Email ${clientEmail}` : "Email this client"}
           </strong>
         </div>
@@ -115,7 +115,7 @@ export function ClientEmailPanel({
               borderRadius: "var(--radius)",
               padding: "10px 14px",
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
               fontFamily: "inherit",
               lineHeight: 1.55,
               resize: "vertical",
@@ -137,7 +137,7 @@ export function ClientEmailPanel({
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div
             style={{
-              fontSize: 13,
+              fontSize: 14,
               color: "var(--text-tertiary)",
               fontWeight: 500,
             }}
@@ -147,7 +147,7 @@ export function ClientEmailPanel({
           {history.map((m) => (
             <Card key={m.id} style={{ padding: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+                <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
                   {m.subject}
                 </strong>
                 {m.status === "failed" && (
@@ -155,14 +155,14 @@ export function ClientEmailPanel({
                     <AlertTriangle size={12} /> Failed
                   </Badge>
                 )}
-                <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--text-tertiary)" }}>
+                <span style={{ marginLeft: "auto", fontSize: 13, color: "var(--text-tertiary)" }}>
                   {fmt(m.createdAt)}
                 </span>
               </div>
               <div
                 style={{
                   marginTop: 6,
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                   whiteSpace: "pre-wrap",
                   lineHeight: 1.5,
@@ -176,7 +176,7 @@ export function ClientEmailPanel({
                 </div>
               )}
               {m.status === "failed" && m.error && (
-                <div style={{ marginTop: 6, fontSize: 12, color: "#dc2626" }}>{m.error}</div>
+                <div style={{ marginTop: 6, fontSize: 13, color: "#dc2626" }}>{m.error}</div>
               )}
             </Card>
           ))}
@@ -197,7 +197,7 @@ function Notice({ children }: { children: React.ReactNode }) {
         border: "1px solid rgba(217,119,6,0.3)",
         borderRadius: "var(--radius)",
         padding: "12px 14px",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.5,
         color: "var(--text-secondary)",
       }}

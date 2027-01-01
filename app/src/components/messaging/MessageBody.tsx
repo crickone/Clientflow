@@ -76,8 +76,8 @@ export function MessageBody({ content, media }: { content: string; media?: Messa
           >
             <FileText size={18} style={{ flexShrink: 0 }} aria-hidden />
             <span style={{ display: "grid", minWidth: 0, flex: 1 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name || "File"}</span>
-              <span style={{ fontSize: 11.5, opacity: 0.7 }}>{formatBytes(m.size)}</span>
+              <span style={{ fontSize: 14.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name || "File"}</span>
+              <span style={{ fontSize: 12.5, opacity: 0.7 }}>{formatBytes(m.size)}</span>
             </span>
             <Download size={16} style={{ flexShrink: 0, opacity: 0.8 }} aria-label="Download" />
           </a>

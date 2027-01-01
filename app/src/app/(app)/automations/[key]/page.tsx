@@ -37,7 +37,7 @@ export default async function TriggerDetailPage(props: {
       aria-current={tab === key ? "page" : undefined}
       style={{
         padding: "0 2px 10px",
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: tab === key ? 600 : 500,
         color: tab === key ? "var(--text-primary)" : "var(--text-tertiary)",
         boxShadow: tab === key ? "inset 0 -2px 0 var(--text-primary)" : undefined,

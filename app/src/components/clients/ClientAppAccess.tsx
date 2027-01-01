@@ -96,7 +96,7 @@ function SavedPassword({
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
         <Check size={15} style={{ color: "var(--success, #22c55e)", marginTop: 2, flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>
           <div style={{ color: "var(--text-primary)", fontWeight: 600, marginBottom: 2 }}>Password saved</div>
           <div>
             They can sign in immediately with{" "}
@@ -115,7 +115,7 @@ function SavedPassword({
               {password}
             </strong>
           </div>
-          {note && <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>{note}</div>}
+          {note && <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 4 }}>{note}</div>}
         </div>
         <Button size="sm" variant="ghost" onClick={onDismiss} type="button" aria-label="Hide saved password">
           <X size={13} />
@@ -163,18 +163,18 @@ function ShareableResetLink({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <div style={{ fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+        <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>
           Direct setup link for {email}
         </div>
         <Button size="sm" variant="ghost" onClick={onDismiss} type="button" aria-label="Hide link">
           <X size={13} />
         </Button>
       </div>
-      <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+      <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
         Send this link by WhatsApp or text. Tapping it lets them pick their own password and signs them straight in. Valid for 7 days.
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, fontSize: 12.5, padding: "8px 10px" }} />
+        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} style={{ flex: 1, fontSize: 13.5, padding: "8px 10px" }} />
         <Button size="sm" variant="outline" onClick={copyUrl} type="button">
           <Copy size={13} /> Copy
         </Button>
@@ -487,7 +487,7 @@ function LoginCard({
             border: "1px solid rgba(220, 38, 38, 0.35)",
             background: "rgba(220, 38, 38, 0.08)",
             color: "#ef4444",
-            fontSize: 13,
+            fontSize: 14,
             lineHeight: 1.45,
           }}
         >
@@ -496,7 +496,7 @@ function LoginCard({
       )}
       {!login ? (
         <form onSubmit={manualSetup ? enable : (e) => { e.preventDefault(); inviteByEmail(); }} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>
             Email this member a link to create their own password and sign straight into the app, copy a link for WhatsApp, or set a password for them right now.
           </div>
           <div style={{ display: "grid", gridTemplateColumns: manualSetup ? "1fr 1fr" : "1fr", gap: 12 }}>
@@ -571,11 +571,11 @@ function LoginCard({
             />
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontFamily: "var(--font-mono), monospace" }}>{login.email}</div>
+            <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontFamily: "var(--font-mono), monospace" }}>{login.email}</div>
             <Badge tone={!login.isActive ? "neutral" : awaitingPassword ? "amber" : "green"}>
               {!login.isActive ? "Disabled" : awaitingPassword ? "Awaiting password" : "Active"}
             </Badge>
-            <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginLeft: "auto" }}>
+            <span style={{ fontSize: 13, color: "var(--text-tertiary)", marginLeft: "auto" }}>
               {login.lastLoginAt
                 ? `Last login ${new Date(login.lastLoginAt).toLocaleDateString("en-IE", { day: "2-digit", month: "short", year: "numeric" })}`
                 : awaitingPassword
@@ -595,7 +595,7 @@ function LoginCard({
                 borderRadius: "var(--radius)",
                 border: "1px solid rgba(217, 119, 6, 0.35)",
                 background: "rgba(217, 119, 6, 0.08)",
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-secondary)",
               }}
             >
@@ -634,7 +634,7 @@ function LoginCard({
                 </Button>
               </div>
               {passHasEdgeSpace && (
-                <div style={{ fontSize: 12, color: "#d97706" }}>
+                <div style={{ fontSize: 13, color: "#d97706" }}>
                   Heads up: this password starts or ends with a space.
                 </div>
               )}
@@ -727,7 +727,7 @@ function AssignCard({
       <Head icon={icon} title={title} />
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {assigned.length === 0 && (
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
             {available.length ? (
               "Nothing assigned. Pick one below and it shows in their app."
             ) : (
@@ -745,8 +745,8 @@ function AssignCard({
           <div key={a.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "9px 12px", border: "1px solid var(--hairline)", borderRadius: "var(--radius)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <Link href={`${hrefPrefix}/${a.id}`} style={{ flex: 1, minWidth: 0, textDecoration: "none" }}>
-                <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>{a.title}</div>
-                <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>{a.type}</div>
+                <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>{a.title}</div>
+                <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{a.type}</div>
               </Link>
               <button onClick={() => remove(a.id)} disabled={pending} aria-label="Unassign" style={{ background: "transparent", border: "none", color: "var(--text-tertiary)", cursor: "pointer" }}>
                 <X size={16} />
@@ -756,7 +756,7 @@ function AssignCard({
               <div style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 6, borderTop: "1px solid var(--hairline)" }}>
                 <label
                   htmlFor={`start-pos-${a.id}`}
-                  style={{ fontSize: 12, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}
+                  style={{ fontSize: 13, color: "var(--text-tertiary)", whiteSpace: "nowrap" }}
                 >
                   Starts at
                 </label>
@@ -765,7 +765,7 @@ function AssignCard({
                   value={Math.min(a.startDayPosition ?? 0, a.dayOptions.length - 1)}
                   disabled={pending}
                   onChange={(e) => setStart(a.id, Number(e.target.value))}
-                  style={{ ...selectStyle, height: 32, fontSize: 12.5 }}
+                  style={{ ...selectStyle, height: 32, fontSize: 13.5 }}
                 >
                   {a.dayOptions.map((opt) => (
                     <option key={opt.position} value={opt.position}>
@@ -805,8 +805,8 @@ function LibraryLink({ clientId, runningName, coachSet }: { clientId: number; ru
       style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, padding: "10px 12px", marginTop: 4, border: "1px solid var(--hairline)", borderRadius: "var(--radius)", textDecoration: "none", color: "inherit" }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>{runningName ? runningName : "Set a program from the library"}</div>
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{sub}</div>
+        <div style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>{runningName ? runningName : "Set a program from the library"}</div>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{sub}</div>
       </div>
       <ChevronRight size={16} style={{ color: "var(--text-tertiary)" }} />
     </Link>
@@ -817,7 +817,7 @@ function Head({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 2 }}>
       <span style={{ color: "var(--accent-ink)" }}>{icon}</span>
-      <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{title}</div>
+      <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{title}</div>
     </div>
   );
 }
@@ -840,5 +840,5 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

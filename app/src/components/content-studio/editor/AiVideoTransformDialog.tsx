@@ -142,7 +142,7 @@ const fieldStyle: React.CSSProperties = {
   borderRadius: 6,
   padding: "7px 10px",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
   fontFamily: "inherit",
 };
 
@@ -330,7 +330,7 @@ export function AiVideoTransformDialog({
             <h2
               style={{
                 margin: 0,
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: 600,
                 letterSpacing: "-0.01em",
                 display: "flex",
@@ -343,7 +343,7 @@ export function AiVideoTransformDialog({
             <p
               style={{
                 margin: "6px 0 0",
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-secondary)",
               }}
             >
@@ -376,7 +376,7 @@ export function AiVideoTransformDialog({
               >
                 <span
                   style={{
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                   }}
@@ -384,7 +384,7 @@ export function AiVideoTransformDialog({
                   {asset.kind === "main" ? "Main clip" : "B-roll clip"} ·{" "}
                   {asset.originalName}
                 </span>
-                <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                   {asset.durationSeconds
                     ? `${asset.durationSeconds.toFixed(1)}s total`
                     : "Source clip"}
@@ -399,7 +399,7 @@ export function AiVideoTransformDialog({
                   alignItems: "end",
                 }}
               >
-                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                   Start (s)
                   <input
                     type="number"
@@ -419,7 +419,7 @@ export function AiVideoTransformDialog({
                     style={{ ...fieldStyle, marginTop: 4 }}
                   />
                 </label>
-                <label style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+                <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                   End (s)
                   <input
                     type="number"
@@ -437,7 +437,7 @@ export function AiVideoTransformDialog({
                 </label>
                 <div
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     color: sliceTooLong
                       ? "var(--warning, #d97706)"
                       : "var(--text-secondary)",
@@ -466,7 +466,7 @@ export function AiVideoTransformDialog({
                     style={{
                       padding: "5px 10px",
                       borderRadius: 999,
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: active ? 600 : 500,
                       fontFamily: "inherit",
                       background: active
@@ -497,7 +497,7 @@ export function AiVideoTransformDialog({
               onChange={(e) => setPrompt(e.target.value)}
               style={{ minHeight: 74 }}
             />
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 4 }}>
               Tip: attach up to {MAX_REF_PHOTOS} reference photos below and cite
               them in your prompt as <code>@Image1</code>
               {refPhotoIds.length >= 2 ? (
@@ -534,7 +534,7 @@ export function AiVideoTransformDialog({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   color: "var(--text-primary)",
                 }}
@@ -553,7 +553,7 @@ export function AiVideoTransformDialog({
                   background: "none",
                   border: "none",
                   padding: 0,
-                  fontSize: 11.5,
+                  fontSize: 12.5,
                   color: "var(--accent-ink, var(--accent, #5B95FF))",
                   cursor: "pointer",
                   fontFamily: "inherit",
@@ -565,11 +565,11 @@ export function AiVideoTransformDialog({
 
             {showRefs &&
               (loadingPhotos ? (
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   Loading media library…
                 </div>
               ) : photos.length === 0 ? (
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   No photos in your Media Library yet.
                 </div>
               ) : (
@@ -627,7 +627,7 @@ export function AiVideoTransformDialog({
                               left: 4,
                               padding: "1px 5px",
                               borderRadius: 4,
-                              fontSize: 9.5,
+                              fontSize: 10.5,
                               fontWeight: 600,
                               background: "rgba(12,13,16,0.88)",
                               color: "#fff",
@@ -687,7 +687,7 @@ export function AiVideoTransformDialog({
                   borderRadius: 6,
                   border: "1px solid var(--hairline)",
                   background: "var(--bg)",
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   color: "var(--text-primary)",
                   cursor: "pointer",
                 }}
@@ -713,7 +713,7 @@ export function AiVideoTransformDialog({
                 background: "rgba(220,38,38,0.06)",
                 border: "1px solid rgba(220,38,38,0.25)",
                 color: "#b91c1c",
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               <AlertTriangle size={14} style={{ flexShrink: 0 }} />
@@ -735,7 +735,7 @@ export function AiVideoTransformDialog({
                 background: "rgba(220,38,38,0.06)",
                 border: "1px solid rgba(220,38,38,0.25)",
                 color: "#b91c1c",
-                fontSize: 12,
+                fontSize: 13,
               }}
             >
               <AlertTriangle size={14} style={{ flexShrink: 0 }} />
@@ -758,14 +758,14 @@ export function AiVideoTransformDialog({
             <div style={{ display: "grid", gap: 2 }}>
               <span
                 style={{
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   fontWeight: 600,
                   color: "var(--text-primary)",
                 }}
               >
                 Estimated cost: ~€{(costCents / 100).toFixed(2)}
               </span>
-              <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
                 Saves as a new clip in your B-roll tray — your original footage is
                 untouched.
               </span>

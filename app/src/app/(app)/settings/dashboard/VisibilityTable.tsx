@@ -84,18 +84,18 @@ export function VisibilityTable({ rows }: { rows: VisibilityRow[] }) {
           Hide all financial from staff
         </Button>
       </div>
-      {error && <div style={{ color: "#ef4444", fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {error && <div style={{ color: "#ef4444", fontSize: 14, marginBottom: 12 }}>{error}</div>}
       {[...groups.entries()].map(([label, list]) => (
         <Card key={label} style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 11, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 10 }}>{label}</div>
+          <div style={{ fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: "var(--text-tertiary)", marginBottom: 10 }}>{label}</div>
           {list.map((r) => (
             <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 0", borderTop: "1px solid var(--hairline)" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text-primary)", fontSize: 15, fontWeight: 500 }}>
                   {r.title}
                   {r.sensitivity !== "general" && <Lock size={12} color="var(--text-tertiary)" aria-label="Financial" />}
                 </div>
-                <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, marginTop: 2 }}>{r.description}</div>
+                <div style={{ color: "var(--text-tertiary)", fontSize: 13.5, marginTop: 2 }}>{r.description}</div>
               </div>
               {r.overridden && (
                 <Button
@@ -107,7 +107,7 @@ export function VisibilityTable({ rows }: { rows: VisibilityRow[] }) {
                   Use default
                 </Button>
               )}
-              <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
                 Staff can see
                 <Toggle
                   on={r.visible}

@@ -42,7 +42,7 @@ export default async function EmailSettingsPage(
         actions={
           <Link
             href="/campaigns/domains"
-            style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
           >
             Broadcast sending domain
           </Link>

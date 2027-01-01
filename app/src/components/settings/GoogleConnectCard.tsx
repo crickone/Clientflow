@@ -93,8 +93,8 @@ export function GoogleConnectCard({
           <a href="/api/google/business/connect" aria-disabled={!configured} onClick={(e) => !configured && e.preventDefault()}>
             <Button disabled={!configured}>Connect Google</Button>
           </a>
-          {!configured && <p style={{ marginTop: 10, fontSize: 13, color: "var(--text-tertiary)" }}>{ERRORS.google_not_configured}</p>}
-          <p style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+          {!configured && <p style={{ marginTop: 10, fontSize: 14, color: "var(--text-tertiary)" }}>{ERRORS.google_not_configured}</p>}
+          <p style={{ marginTop: 10, fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
             Sign in with the Google account that owns or manages your business listing.
           </p>
         </div>
@@ -107,7 +107,7 @@ export function GoogleConnectCard({
     <div style={{ display: "grid", gap: 14 }}>
       <Card style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <span className="inbox-pill inbox-pill--lead">Connected</span>
-        <span style={{ fontSize: 14, color: "var(--text-primary)", flex: 1, minWidth: 0 }}>{connection.email}</span>
+        <span style={{ fontSize: 15, color: "var(--text-primary)", flex: 1, minWidth: 0 }}>{connection.email}</span>
         <a href="/api/google/business/connect">
           <Button variant="outline" size="sm">Reconnect</Button>
         </a>
@@ -190,11 +190,11 @@ export function GoogleConnectCard({
   );
 }
 
-const selectStyle: React.CSSProperties = { width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", fontSize: 14 };
+const selectStyle: React.CSSProperties = { width: "100%", height: 40, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", fontSize: 15 };
 
 function Feature({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+    <div style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.5 }}>
       <span style={{ color: "var(--text-tertiary)", marginTop: 2 }}>{icon}</span>
       {text}
     </div>
@@ -220,20 +220,20 @@ function Picker<T>({
     <Card style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ color: "var(--text-tertiary)", display: "flex" }}>{icon}</span>
-        <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>{title}</strong>
+        <strong style={{ fontSize: 16, color: "var(--text-primary)" }}>{title}</strong>
         {current && (
-          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, color: "var(--success)" }}>
+          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13.5, color: "var(--success)" }}>
             <Check size={13} /> {current.replace(/^sc-domain:/, "")}
           </span>
         )}
       </div>
-      <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>{hint}</p>
+      <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)" }}>{hint}</p>
       {!result ? (
         <div className="skeleton" style={{ height: 40, borderRadius: "var(--radius)" }} />
       ) : !result.ok ? (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--warning)", lineHeight: 1.5 }}>{result.error}</p>
+        <p style={{ margin: 0, fontSize: 14, color: "var(--warning)", lineHeight: 1.5 }}>{result.error}</p>
       ) : result.items.length === 0 ? (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>Nothing found on this Google account.</p>
+        <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)" }}>Nothing found on this Google account.</p>
       ) : (
         render(result.items)
       )}

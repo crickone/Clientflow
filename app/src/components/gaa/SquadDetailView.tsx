@@ -257,10 +257,10 @@ export function SquadDetailView({
       <section style={gaaSurfaceStyle}>
         <div style={gaaSectionHeadStyle}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
               Panel roster
             </h2>
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 2 }}>
               Fitness & injury status carries straight onto matchday 1–15 team sheets
             </div>
           </div>
@@ -287,9 +287,9 @@ export function SquadDetailView({
           </div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14.5 }}>
               <thead>
-                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)", fontSize: 12 }}>
+                <tr style={{ borderBottom: "1px solid var(--hairline)", textAlign: "left", color: "var(--text-tertiary)", fontSize: 13 }}>
                   <th style={{ padding: "11px 20px", fontWeight: 500, width: 56 }}>#</th>
                   <th style={{ padding: "11px 12px", fontWeight: 500 }}>Player</th>
                   <th style={{ padding: "11px 12px", fontWeight: 500 }}>Unit</th>
@@ -319,7 +319,7 @@ export function SquadDetailView({
                           {m.fullName}
                         </Link>
                         {m.availabilityNote && (
-                          <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                          <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                             {m.availabilityNote}
                           </div>
                         )}
@@ -386,7 +386,7 @@ export function SquadDetailView({
       {/* Squad Fixtures */}
       <section style={gaaSurfaceStyle}>
         <div style={gaaSectionHeadStyle}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>
             Recent & upcoming fixtures
           </h2>
           <LinkButton href={`/fixtures?squadId=${squad.id}`} variant="secondary" size="sm">
@@ -396,7 +396,7 @@ export function SquadDetailView({
         </div>
 
         {events.length === 0 ? (
-          <div style={{ padding: 28, textAlign: "center", fontSize: 13.5, color: "var(--text-tertiary)" }}>
+          <div style={{ padding: 28, textAlign: "center", fontSize: 14.5, color: "var(--text-tertiary)" }}>
             No matches or pitch sessions scheduled for {squad.name} yet.
           </div>
         ) : (
@@ -417,19 +417,19 @@ export function SquadDetailView({
                 <div>
                   <Link
                     href={`/fixtures/${ev.id}`}
-                    style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none" }}
+                    style={{ fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)", textDecoration: "none" }}
                   >
                     {ev.title}
                   </Link>
-                  <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                  <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                     {ev.date} · {ev.startTime}
                     {ev.venueName ? ` · ${ev.venueName}` : ""}
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ fontSize: 12.5, color: "var(--success)", fontWeight: 600 }}>{ev.rsvpCounts.in} in</span>
-                  <span style={{ fontSize: 12.5, color: "var(--warning)" }}>{ev.rsvpCounts.doubtful} ?</span>
-                  <span style={{ fontSize: 12.5, color: "var(--danger)" }}>{ev.rsvpCounts.out} out</span>
+                  <span style={{ fontSize: 13.5, color: "var(--success)", fontWeight: 600 }}>{ev.rsvpCounts.in} in</span>
+                  <span style={{ fontSize: 13.5, color: "var(--warning)" }}>{ev.rsvpCounts.doubtful} ?</span>
+                  <span style={{ fontSize: 13.5, color: "var(--danger)" }}>{ev.rsvpCounts.out} out</span>
                   {ev.kind === "match" && (
                     <LinkButton href={`/fixtures/${ev.id}/team-sheet`} variant="secondary" size="sm">
                       <Shield size={13} />

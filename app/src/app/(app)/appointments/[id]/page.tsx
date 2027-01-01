@@ -292,7 +292,7 @@ export default async function AppointmentDetail(props: {
             </div>
 
             {otherAppointments.length === 0 ? (
-              <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>
                 First {vocab.booking.toLowerCase()} on record for {fullClientName}.
               </div>
             ) : (
@@ -394,7 +394,7 @@ export default async function AppointmentDetail(props: {
                       <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <Badge>{p.redemption ? p.redemption.method : p.paymentMethod}</Badge>
                         {p.redemption?.detail && (
-                          <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                          <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
                             {p.redemption.detail}
                           </span>
                         )}

@@ -114,8 +114,8 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
               onClick={() => setStep(n)}
               style={{ textAlign: "left", background: "transparent", border: "none", cursor: "pointer", paddingBottom: 8, borderBottom: `2px solid ${active ? "var(--accent)" : "var(--hairline)"}` }}
             >
-              <span style={{ fontSize: 18, fontFamily: "var(--font-heading), sans-serif", color: active || done ? "var(--accent-ink)" : "var(--text-tertiary)", marginRight: 6 }}>{n}.</span>
-              <span style={{ fontSize: 13, color: active ? "var(--text-primary)" : "var(--text-tertiary)" }}>{s}</span>
+              <span style={{ fontSize: 19, fontFamily: "var(--font-heading), sans-serif", color: active || done ? "var(--accent-ink)" : "var(--text-tertiary)", marginRight: 6 }}>{n}.</span>
+              <span style={{ fontSize: 14, color: active ? "var(--text-primary)" : "var(--text-tertiary)" }}>{s}</span>
             </button>
           );
         })}
@@ -124,8 +124,8 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
       <div style={card}>
         {step === 1 && (
           <>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Set up your {meta.label.toLowerCase()}</div>
-            <ul style={{ margin: "4px 0 8px 18px", color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.6 }}>
+            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>Set up your {meta.label.toLowerCase()}</div>
+            <ul style={{ margin: "4px 0 8px 18px", color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.6 }}>
               {meta.intro.map((line, i) => <li key={i}>{line}</li>)}
             </ul>
             <div>
@@ -138,16 +138,16 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
               const allOn = secSug.every((s) => hasQ(s.section, s.label));
               return (
                 <div key={sec.key} style={{ marginTop: 8 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--accent-ink)", padding: "6px 0" }}>{sec.label}</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--accent-ink)", padding: "6px 0" }}>{sec.label}</div>
                   <div style={{ border: "1px solid var(--hairline)", borderRadius: "var(--radius)", overflow: "hidden" }}>
                     {secSug.map((s) => (
                       <label key={s.label} style={checkRow}>
-                        <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>{s.label}</span>
+                        <span style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>{s.label}</span>
                         <input type="checkbox" checked={hasQ(s.section, s.label)} onChange={() => toggleSuggestion(s.section, s.label)} style={{ width: 17, height: 17 }} />
                       </label>
                     ))}
                     <label style={{ ...checkRow, borderBottom: "none" }}>
-                      <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-secondary)" }}>Add all</span>
+                      <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-secondary)" }}>Add all</span>
                       <input type="checkbox" checked={allOn} onChange={(e) => toggleAll(sec.key, e.target.checked)} style={{ width: 17, height: 17 }} />
                     </label>
                   </div>
@@ -159,8 +159,8 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
 
         {step === 2 && (
           <>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Add additional questions?</div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Do you want to add any additional questions?</div>
+            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>Add additional questions?</div>
+            <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>Do you want to add any additional questions?</div>
             <div style={{ display: "flex", gap: 10 }}>
               <Button variant={addMore === true ? undefined : "outline"} onClick={() => setAddMore(true)}>Yes</Button>
               <Button variant={addMore === false ? undefined : "outline"} onClick={() => setAddMore(false)}>No</Button>
@@ -190,16 +190,16 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
 
         {step === 3 && (
           <>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Preview your {meta.label.toLowerCase()}</div>
-            <ul style={{ margin: "4px 0 8px 18px", color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.6 }}>
+            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>Preview your {meta.label.toLowerCase()}</div>
+            <ul style={{ margin: "4px 0 8px 18px", color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.6 }}>
               <li>Set the field type for each question and mark any as required.</li>
             </ul>
-            {questions.length === 0 && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No questions yet — go back and add some.</div>}
+            {questions.length === 0 && <div style={{ fontSize: 14, color: "var(--text-tertiary)" }}>No questions yet — go back and add some.</div>}
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {questions.map((q, idx) =>
                 q.isMetric ? (
                   <div key={idx} style={metricRow}>
-                    <span style={{ fontSize: 13.5, color: "var(--text-primary)" }}>{q.label}</span>
+                    <span style={{ fontSize: 14.5, color: "var(--text-primary)" }}>{q.label}</span>
                     <input type="checkbox" checked onChange={() => removeQuestion(idx)} style={{ width: 17, height: 17 }} title="Uncheck to remove" />
                   </div>
                 ) : (
@@ -247,8 +247,8 @@ export function FormWizard({ initial, meta }: { initial: FormInput; meta: FormTy
 
         {step === 4 && (
           <>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Save &amp; publish</div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>Save &amp; publish</div>
+            <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
               Click <strong>Save &amp; Publish</strong> to create this {meta.label.toLowerCase()}. It will have {questions.length} question{questions.length === 1 ? "" : "s"}.
             </div>
           </>
@@ -279,7 +279,7 @@ function OptionsInput({ value, onChange }: { value: string[]; onChange: (v: stri
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: "6px 8px", background: "var(--surface-1)" }}>
       {value.map((o) => (
-        <span key={o} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, background: "rgba(34,197,94,0.14)", color: "#22c55e", padding: "2px 8px", borderRadius: 5 }}>
+        <span key={o} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13.5, background: "rgba(34,197,94,0.14)", color: "#22c55e", padding: "2px 8px", borderRadius: 5 }}>
           {o}
           <button onClick={() => onChange(value.filter((x) => x !== o))} aria-label={`Remove ${o}`} style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer", display: "inline-flex" }}>
             <X size={12} />
@@ -297,7 +297,7 @@ function OptionsInput({ value, onChange }: { value: string[]; onChange: (v: stri
         }}
         onBlur={add}
         placeholder="type…"
-        style={{ flex: 1, minWidth: 80, border: "none", outline: "none", background: "transparent", color: "var(--text-primary)", fontSize: 13 }}
+        style={{ flex: 1, minWidth: 80, border: "none", outline: "none", background: "transparent", color: "var(--text-primary)", fontSize: 14 }}
       />
     </div>
   );
@@ -342,5 +342,5 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

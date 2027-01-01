@@ -147,7 +147,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
                 />
               </div>
             </div>
-            <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: "8px 0 0" }}>
+            <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: "8px 0 0" }}>
               Add a mobile or an email.
             </p>
           </>
@@ -158,7 +158,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
         <CardLabel>Recipient</CardLabel>
         <p
           style={{
-            fontSize: 12,
+            fontSize: 13,
             color: "var(--text-tertiary)",
             margin: "0 0 12px",
           }}
@@ -222,7 +222,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
                 borderRadius: "var(--radius)",
                 padding: "10px 14px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
               }}
               defaultValue=""
@@ -270,7 +270,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
                 borderRadius: "var(--radius)",
                 padding: "10px 14px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
               }}
               defaultValue="card"
@@ -299,7 +299,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
               alignItems: "center",
               gap: 10,
               cursor: "pointer",
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: 600,
               color: "var(--text-primary)",
             }}
@@ -320,7 +320,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
             <Mail size={15} style={{ color: "var(--accent-ink)" }} />
             Email this voucher straight away
           </label>
-          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
             You can also email it any time from the vouchers list.
           </span>
         </div>
@@ -354,7 +354,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
                   borderRadius: "var(--radius)",
                   padding: "10px 14px",
                   color: "var(--text-primary)",
-                  fontSize: 14,
+                  fontSize: 15,
                   fontFamily: "inherit",
                 }}
               >
@@ -373,7 +373,7 @@ export function NewVoucherForm({ clients: initialClients, therapies }: Props) {
           alignItems: "center",
         }}
       >
-        <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
           A unique code will be generated automatically.
         </span>
         <Button type="submit" loading={saving}>
@@ -408,7 +408,7 @@ function ModeToggle({
           style={{
             padding: "8px 14px",
             borderRadius: "var(--radius)",
-            fontSize: 13,
+            fontSize: 14,
             border: `1px solid ${
               value === m ? "var(--text-primary)" : "var(--hairline)"
             }`,

@@ -158,7 +158,7 @@ export function TemplateGallery({
     }
     return (
       <div>
-        {error && <div style={{ marginBottom: 12, fontSize: 13, color: "var(--danger)" }}>{error}</div>}
+        {error && <div style={{ marginBottom: 12, fontSize: 14, color: "var(--danger)" }}>{error}</div>}
         <Category id={CATEGORIES[0].id} label="" blurb="" templates={picks} {...shared} />
         <button type="button" className="btn btn--outline btn--sm" onClick={() => setExpanded(true)} style={{ marginTop: -12 }}>
           See all {TEMPLATES.length} templates
@@ -172,7 +172,7 @@ export function TemplateGallery({
       <p
         style={{
           margin: "0 0 22px",
-          fontSize: 13.5,
+          fontSize: 14.5,
           color: "var(--text-secondary)",
           maxWidth: "62ch",
         }}
@@ -182,7 +182,7 @@ export function TemplateGallery({
       </p>
 
       {error && (
-        <div style={{ marginBottom: 16, fontSize: 13, color: "var(--danger)" }}>
+        <div style={{ marginBottom: 16, fontSize: 14, color: "var(--danger)" }}>
           {error}
         </div>
       )}
@@ -250,7 +250,7 @@ function Category({
       <h2
         style={{
           margin: "0 0 2px",
-          fontSize: 15,
+          fontSize: 16,
           fontWeight: 600,
           letterSpacing: "-0.01em",
         }}
@@ -260,7 +260,7 @@ function Category({
       <p
         style={{
           margin: "0 0 14px",
-          fontSize: 12.5,
+          fontSize: 13.5,
           color: "var(--text-tertiary)",
         }}
       >
@@ -342,10 +342,10 @@ function Category({
                 </div>
               )}
             </div>
-            <div style={{ marginTop: 8, fontSize: 13, fontWeight: 600 }}>
+            <div style={{ marginTop: 8, fontSize: 14, fontWeight: 600 }}>
               {template.name}
             </div>
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
               {template.aspectRatio}
             </div>
           </button>

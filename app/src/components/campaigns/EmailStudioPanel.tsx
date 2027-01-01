@@ -937,7 +937,7 @@ export function EmailStudioPanel({
                   background: "rgba(248,113,113,0.1)",
                   border: "1px solid rgba(248,113,113,0.32)",
                   color: "var(--danger, #f87171)",
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   lineHeight: 1.45,
                 }}
               >

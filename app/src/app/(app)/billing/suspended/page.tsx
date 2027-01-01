@@ -58,7 +58,7 @@ export default async function SuspendedPage(
               background: "rgba(220,38,38,.1)",
               border: "1px solid rgba(220,38,38,.4)",
               color: "var(--text-primary)",
-              fontSize: 13.5,
+              fontSize: 14.5,
             }}
           >
             That charge didn&apos;t go through. Try a different card below.
@@ -85,7 +85,7 @@ export default async function SuspendedPage(
             </form>
           </div>
         ) : (
-          <p style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+          <p style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
             Ask your account owner to sign in and settle the outstanding payment.
           </p>
         )}

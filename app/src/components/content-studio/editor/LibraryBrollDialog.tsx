@@ -76,7 +76,7 @@ export function CategoryFilterPills({
           border: selected ? "1px solid var(--accent)" : "1px solid var(--hairline)",
           background: selected ? "var(--surface-2)" : "var(--bg)",
           color: selected ? "var(--text-primary)" : "var(--text-secondary)",
-          fontSize: 11.5,
+          fontSize: 12.5,
           fontFamily: "inherit",
           cursor: "pointer",
           display: "inline-flex",
@@ -86,7 +86,7 @@ export function CategoryFilterPills({
         }}
       >
         <span>{label}</span>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 10.5 }}>{count}</span>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 11.5 }}>{count}</span>
       </button>
     );
   };
@@ -190,7 +190,7 @@ export function LibraryClipCard({
               borderRadius: 4,
               background: "rgba(0, 0, 0, 0.72)",
               color: "#fff",
-              fontSize: 10.5,
+              fontSize: 11.5,
               fontFamily: "var(--font-mono), ui-monospace, monospace",
             }}
           >
@@ -223,7 +223,7 @@ export function LibraryClipCard({
           title={clip.label}
           style={{
             color: "var(--text-primary)",
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontWeight: 500,
             whiteSpace: "nowrap",
             overflow: "hidden",
@@ -232,7 +232,7 @@ export function LibraryClipCard({
         >
           {clip.label}
         </span>
-        <span style={{ color: "var(--text-tertiary)", fontSize: 11 }}>
+        <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
           {formatClipSize(clip.sizeBytes)}
           {clip.source === "builtin" ? " · Built-in" : ""}
         </span>
@@ -346,7 +346,7 @@ export function LibraryBrollDialog({
             border: "1px dashed var(--hairline-strong)",
             borderRadius: 4,
             padding: "4px 9px",
-            fontSize: 10,
+            fontSize: 11,
             color: "var(--text-secondary)",
             cursor: "pointer",
           }}
@@ -397,7 +397,7 @@ export function LibraryBrollDialog({
                     background: "none",
                     border: "none",
                     padding: 0,
-                    fontSize: 12,
+                    fontSize: 13,
                     color: "var(--text-secondary)",
                     cursor: "pointer",
                     whiteSpace: "nowrap",
@@ -417,7 +417,7 @@ export function LibraryBrollDialog({
                     background: "none",
                     border: "none",
                     padding: 0,
-                    fontSize: 12,
+                    fontSize: 13,
                     color: "var(--text-tertiary)",
                     cursor: "pointer",
                     whiteSpace: "nowrap",
@@ -439,7 +439,7 @@ export function LibraryBrollDialog({
                 padding: "24px 0",
                 justifyContent: "center",
                 color: "var(--text-tertiary)",
-                fontSize: 13,
+                fontSize: 14,
               }}
             >
               <Loader2 size={15} className="spin" />
@@ -456,10 +456,10 @@ export function LibraryBrollDialog({
                 gap: 8,
               }}
             >
-              <div style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 500 }}>
+              <div style={{ fontSize: 14.5, color: "var(--text-primary)", fontWeight: 500 }}>
                 No video clips in this studio&rsquo;s Media Library yet
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
                 Upload reusable B-roll videos in{" "}
                 <Link href="/content-studio/library" style={{ color: "var(--accent-ink)" }}>
                   Content Studio &rarr; Library
@@ -468,7 +468,7 @@ export function LibraryBrollDialog({
               </div>
             </div>
           ) : filtered.length === 0 ? (
-            <div style={{ padding: 20, textAlign: "center", fontSize: 13, color: "var(--text-tertiary)" }}>
+            <div style={{ padding: 20, textAlign: "center", fontSize: 14, color: "var(--text-tertiary)" }}>
               No clips match &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -499,7 +499,7 @@ export function LibraryBrollDialog({
             </div>
           )}
 
-          {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
+          {error && <div style={{ color: "#dc2626", fontSize: 14 }}>{error}</div>}
 
           <div
             style={{
@@ -511,7 +511,7 @@ export function LibraryBrollDialog({
               borderTop: "1px solid var(--hairline)",
             }}
           >
-            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+            <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
               {picked.size > 0
                 ? `${picked.size} clip${picked.size === 1 ? "" : "s"} selected`
                 : `${clips.length} clip${clips.length === 1 ? "" : "s"} in library`}

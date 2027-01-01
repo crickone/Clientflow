@@ -14,7 +14,7 @@ export function ExerciseColumnHeads({ withLoad = false }: { withLoad?: boolean }
         gap: 8,
         padding: "0 11px",
         marginBottom: -6,
-        fontSize: 11.5,
+        fontSize: 12.5,
         fontWeight: 500,
         color: "var(--text-tertiary)",
       }}

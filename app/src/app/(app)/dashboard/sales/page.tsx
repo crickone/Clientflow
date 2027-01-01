@@ -138,7 +138,7 @@ function Summary({ items }: { items: { label: string; value: string; note?: stri
         <div key={i.label} className="money-summary-item">
           <span className="money-summary-label">{i.label}</span>
           <span className="money-summary-value">{i.value}</span>
-          {i.note && <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{i.note}</span>}
+          {i.note && <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{i.note}</span>}
         </div>
       ))}
     </div>
@@ -260,7 +260,7 @@ export default async function SalesDrilldownPage(props: {
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <Link
               href="/payments"
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
             >
               Payments &amp; receipts
             </Link>
@@ -455,7 +455,7 @@ export default async function SalesDrilldownPage(props: {
                             alignItems: "center",
                             padding: "2px 8px",
                             borderRadius: 999,
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             fontWeight: 500,
                             background: c.isRepeat
                               ? "var(--accent-soft, rgba(59,130,246,0.14))"
@@ -711,7 +711,7 @@ export default async function SalesDrilldownPage(props: {
                             alignItems: "center",
                             padding: "2px 8px",
                             borderRadius: 999,
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             fontWeight: 500,
                             background: isRecurring
                               ? "var(--accent-soft, rgba(59,130,246,0.14))"

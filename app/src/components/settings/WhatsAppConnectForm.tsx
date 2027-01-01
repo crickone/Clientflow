@@ -147,7 +147,7 @@ export function WhatsAppConnectForm({
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: 600,
                     background: st.done ? "var(--accent)" : "transparent",
                     color: st.done ? "var(--accent-contrast)" : isNow ? "var(--text-primary)" : "var(--text-tertiary)",
@@ -158,7 +158,7 @@ export function WhatsAppConnectForm({
                 </span>
                 <span
                   style={{
-                    fontSize: 14,
+                    fontSize: 15,
                     lineHeight: 1.55,
                     paddingTop: 2,
                     color: st.done ? "var(--text-tertiary)" : isNow ? "var(--text-primary)" : "var(--text-secondary)",
@@ -176,7 +176,7 @@ export function WhatsAppConnectForm({
       <Card>
         <CardLabel>Connection</CardLabel>
         {!conn || !conn.configured ? (
-          <p style={{ color: "var(--text-secondary)", fontSize: 14, margin: 0 }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 15, margin: 0 }}>
             Not connected yet. Save your Whapi token below and a QR code to scan appears here.
           </p>
         ) : conn.connected ? (
@@ -204,11 +204,11 @@ export function WhatsAppConnectForm({
                 style={{ width: 180, height: 180, border: "1px solid var(--grid)" }}
               />
             ) : (
-              <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
+              <div style={{ color: "var(--text-tertiary)", fontSize: 14 }}>
                 {conn.error ? `Provider: ${conn.error}` : "Waiting for QR…"}
               </div>
             )}
-            <div style={{ color: "var(--text-secondary)", fontSize: 14, maxWidth: 280 }}>
+            <div style={{ color: "var(--text-secondary)", fontSize: 15, maxWidth: 280 }}>
               On the business phone: WhatsApp, <b>Settings</b>, <b>Linked devices</b>, <b>Link a device</b>,
               then scan this code. It refreshes by itself.
             </div>
@@ -254,7 +254,7 @@ export function WhatsAppConnectForm({
 
       <Card>
         <CardLabel>Replies</CardLabel>
-        <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 0 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 0 }}>
           {headerMode
             ? "Replies are set up: Whapi sends every message people send you to this address, and they show up in the Inbox."
             : canMoveSecret
@@ -265,7 +265,7 @@ export function WhatsAppConnectForm({
           style={{
             display: "block",
             fontFamily: "var(--font-mono), monospace",
-            fontSize: 12,
+            fontSize: 13,
             background: "var(--surface-2)",
             border: "1px solid var(--grid)",
             borderRadius: "var(--radius)",
@@ -277,7 +277,7 @@ export function WhatsAppConnectForm({
           {webhookUrl}
         </code>
         {headerMode ? (
-          <p style={{ color: "var(--text-secondary)", fontSize: 13, margin: "10px 0 0" }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 14, margin: "10px 0 0" }}>
             If you change the webhook in the Whapi dashboard, press the button below to set it back.
           </p>
         ) : null}
@@ -294,7 +294,7 @@ export function WhatsAppConnectForm({
 
       <div
         style={{
-          fontSize: 12,
+          fontSize: 13,
           color: "var(--text-tertiary)",
           lineHeight: 1.6,
           border: "1px solid var(--grid)",

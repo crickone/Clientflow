@@ -61,7 +61,7 @@ export default function PaymentsPage() {
                 alignItems: "center",
                 gap: 6,
                 height: 36,
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
                 padding: "0 12px",
                 borderRadius: "var(--radius)",

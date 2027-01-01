@@ -45,7 +45,7 @@ export function WorkoutsView({ workouts }: { workouts: WorkoutRow[] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {workouts.length} workout{workouts.length === 1 ? "" : "s"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
@@ -124,15 +124,15 @@ function WorkoutRowItem({ workout }: { workout: WorkoutRow }) {
       }}
     >
       <button onClick={onEdit} style={titleCell} title="Open workout">
-        <span style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{workout.name}</span>
+        <span style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{workout.name}</span>
       </button>
       <div style={cellMuted}>{fmtDate(workout.createdAt)}</div>
-      <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 12.5, color: "var(--text-secondary)" }}>
+      <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 13.5, color: "var(--text-secondary)" }}>
         {workout.exerciseCount}
       </div>
       <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
         {workout.tags.length === 0 ? (
-          <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>—</span>
+          <span style={{ color: "var(--text-tertiary)", fontSize: 13.5 }}>—</span>
         ) : (
           workout.tags.slice(0, 3).map((t) => (
             <span key={t} style={pill}>
@@ -197,7 +197,7 @@ function RowMenu({
 
 const pill: React.CSSProperties = {
   display: "inline-block",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   fontFamily: "var(--font-mono), monospace",
@@ -213,11 +213,11 @@ const row: React.CSSProperties = {
   padding: "12px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
@@ -231,7 +231,7 @@ const titleCell: React.CSSProperties = {
   minWidth: 0,
   padding: 0,
 };
-const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };
+const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 13.5 };
 const iconBtn: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",

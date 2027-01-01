@@ -43,7 +43,7 @@ export function StageBars({
               <div
                 title={s.name}
                 style={{
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   color: "var(--text-secondary)",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -70,10 +70,10 @@ export function StageBars({
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                <strong style={{ fontSize: 12.5, color: "var(--text-primary)", fontWeight: 600 }}>
+                <strong style={{ fontSize: 13.5, color: "var(--text-primary)", fontWeight: 600 }}>
                   {s.count.toLocaleString("en-IE")}
                 </strong>
-                <span style={{ fontSize: 11, color: "var(--text-tertiary)", minWidth: 28, textAlign: "right" }}>
+                <span style={{ fontSize: 12, color: "var(--text-tertiary)", minWidth: 28, textAlign: "right" }}>
                   {share < 1 ? "<1%" : `${share}%`}
                 </span>
               </div>
@@ -92,7 +92,7 @@ export function StageBars({
             gap: 8,
             paddingTop: 8,
             borderTop: "1px solid var(--hairline)",
-            fontSize: 11.5,
+            fontSize: 12.5,
             color: "var(--text-tertiary)",
           }}
         >
@@ -102,7 +102,7 @@ export function StageBars({
             </span>
           )}
           {scaledPerceptually && (
-            <span style={{ fontFamily: "var(--font-mono), monospace", fontSize: 10.5, marginLeft: "auto" }}>
+            <span style={{ fontFamily: "var(--font-mono), monospace", fontSize: 11.5, marginLeft: "auto" }}>
               SQRT SCALE
             </span>
           )}

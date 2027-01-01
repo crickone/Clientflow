@@ -82,7 +82,7 @@ export default async function BillingSettingsPage(props: {
             border: "1px solid rgba(220,38,38,.35)",
             background: "rgba(220,38,38,.08)",
             color: "var(--text-primary)",
-            fontSize: 13.5,
+            fontSize: 14.5,
           }}
         >
           <AlertTriangle size={16} style={{ color: "#dc2626", flexShrink: 0, marginTop: 2 }} />
@@ -92,7 +92,7 @@ export default async function BillingSettingsPage(props: {
 
       {!b || b.billingExempt ? (
         <Card style={{ padding: 28 }}>
-          <p style={{ color: "var(--text-secondary)", fontSize: 14, lineHeight: 1.55 }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: 15, lineHeight: 1.55 }}>
             {b?.billingExempt
               ? "This account is exempt from subscription billing — no payment is required."
               : "Subscription billing isn't enabled for this account."}
@@ -117,7 +117,7 @@ export default async function BillingSettingsPage(props: {
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 8,
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: 600,
                     color: "var(--text-primary)",
                   }}
@@ -135,7 +135,7 @@ export default async function BillingSettingsPage(props: {
                 </div>
                 <div style={{ marginTop: 14 }}>
                   <CardLabel>Your plan</CardLabel>
-                  <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                  <div style={{ fontSize: 15, color: "var(--text-secondary)" }}>
                     {planLines.map((l) => (
                       <div key={l.kind + l.addonKey} style={{ display: "flex", gap: 10, justifyContent: "space-between", maxWidth: 380 }}>
                         <span>{l.description}</span>
@@ -166,7 +166,7 @@ export default async function BillingSettingsPage(props: {
                 </div>
                 <div style={{ marginTop: 14 }}>
                   <CardLabel>Card on file</CardLabel>
-                  <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                  <div style={{ fontSize: 15, color: "var(--text-secondary)" }}>
                     {b.cardLast4
                       ? `•••• ${b.cardLast4} · exp ${b.cardExpiry ?? "—"}`
                       : "No card on file"}
@@ -184,7 +184,7 @@ export default async function BillingSettingsPage(props: {
           {invoices.length === 0 ? (
             <Card style={{ padding: 28 }}>
               <CardLabel>Invoices</CardLabel>
-              <p style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 6 }}>
+              <p style={{ color: "var(--text-secondary)", fontSize: 15, marginTop: 6 }}>
                 No invoices yet.
               </p>
             </Card>

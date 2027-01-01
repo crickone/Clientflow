@@ -114,7 +114,7 @@ export function SchedulePostButton({
       <DialogContent title="Schedule this post" description="Pick when it goes out, or post it now." width={480}>
         <div style={{ display: "grid", gap: 16 }}>
           {blocked ? (
-            <div style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+            <div style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>
               {blocked}
               {!connected && !googleConnected && postable && (
                 <>
@@ -131,7 +131,7 @@ export function SchedulePostButton({
                 <Label htmlFor="post-at">Date and time</Label>
                 <Input id="post-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} disabled={pending} />
               </div>
-              <div style={{ display: "flex", gap: 18, fontSize: 13.5, color: "var(--text-secondary)" }}>
+              <div style={{ display: "flex", gap: 18, fontSize: 14.5, color: "var(--text-secondary)" }}>
                 {connected && (
                   <>
                     <label style={{ display: "flex", gap: 7, alignItems: "center" }}>
@@ -163,7 +163,7 @@ export function SchedulePostButton({
             <div style={{ display: "grid", gap: 10, borderTop: "1px solid var(--hairline)", paddingTop: 14 }}>
               {shown.map((b) => (
                 <div key={b.id} style={{ display: "grid", gap: 4 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14.5 }}>
                     <Badge tone={TONE[b.status]}>{LABEL[b.status]}</Badge>
                     <span style={{ color: "var(--text-primary)" }}>{fmt(b.scheduledFor)}</span>
                     <span style={{ color: "var(--text-tertiary)" }}>{b.channels.join(" + ")}</span>
@@ -173,13 +173,13 @@ export function SchedulePostButton({
                       </Button>
                     )}
                   </div>
-                  {b.error && <div style={{ fontSize: 12.5, color: b.status === "failed" ? "var(--danger)" : "var(--text-tertiary)" }}>{b.error}</div>}
+                  {b.error && <div style={{ fontSize: 13.5, color: b.status === "failed" ? "var(--danger)" : "var(--text-tertiary)" }}>{b.error}</div>}
                 </div>
               ))}
             </div>
           )}
 
-          <Link href="/marketing/schedule" style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+          <Link href="/marketing/schedule" style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
             See everything scheduled
           </Link>
         </div>

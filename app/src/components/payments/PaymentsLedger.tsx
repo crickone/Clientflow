@@ -191,7 +191,7 @@ export function PaymentsLedger({
     background: "var(--surface-1)",
     border: "1px solid var(--hairline)",
     color: "var(--text-primary)",
-    fontSize: 13.5,
+    fontSize: 14.5,
     fontFamily: "inherit",
     cursor: "pointer",
   };
@@ -404,7 +404,7 @@ export function PaymentsLedger({
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: 3,
-                                fontSize: 11.5,
+                                fontSize: 12.5,
                                 color: "var(--success)",
                               }}
                               title={`Emailed ${r.emailedDate}`}
@@ -412,7 +412,7 @@ export function PaymentsLedger({
                               <Check size={12} /> Emailed {r.emailedDate}
                             </span>
                           ) : r.state !== "void" ? (
-                            <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>Not emailed</span>
+                            <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Not emailed</span>
                           ) : null}
                         </div>
                         <span className="dt-meta">

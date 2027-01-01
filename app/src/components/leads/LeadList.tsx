@@ -106,7 +106,7 @@ export function LeadList({ leads, stages }: Props) {
           style={{
             marginLeft: "auto",
             color: "var(--text-tertiary)",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           {visible.length} of {leads.length}
@@ -136,7 +136,7 @@ export function LeadList({ leads, stages }: Props) {
               style={{
                 padding: "6px 14px",
                 borderRadius: "var(--radius)",
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: 500,
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
                 background: active ? "var(--bg)" : "transparent",
@@ -151,7 +151,7 @@ export function LeadList({ leads, stages }: Props) {
               }}
             >
               {t.label}
-              <span style={{ color: "var(--text-tertiary)", fontSize: 11 }}>
+              <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
                 {counts[t.value] ?? 0}
               </span>
             </button>
@@ -167,7 +167,7 @@ export function LeadList({ leads, stages }: Props) {
             border: "1px dashed var(--hairline)",
             borderRadius: "var(--radius)",
             color: "var(--text-tertiary)",
-            fontSize: 14,
+            fontSize: 15,
             textAlign: "center",
           }}
         >
@@ -208,7 +208,7 @@ export function LeadList({ leads, stages }: Props) {
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: 500,
                       }}
                     >
@@ -219,7 +219,7 @@ export function LeadList({ leads, stages }: Props) {
                         style={{
                           color: "var(--text-primary)",
                           fontWeight: 500,
-                          fontSize: 14,
+                          fontSize: 15,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
@@ -230,7 +230,7 @@ export function LeadList({ leads, stages }: Props) {
                       <div
                         style={{
                           color: "var(--text-tertiary)",
-                          fontSize: 12,
+                          fontSize: 13,
                           marginTop: 2,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -259,7 +259,7 @@ export function LeadList({ leads, stages }: Props) {
                     <div
                       style={{
                         color: "var(--text-secondary)",
-                        fontSize: 13,
+                        fontSize: 14,
                         marginTop: 8,
                         display: "-webkit-box",
                         WebkitLineClamp: 2,
@@ -273,7 +273,7 @@ export function LeadList({ leads, stages }: Props) {
                   <div
                     style={{
                       color: "var(--text-tertiary)",
-                      fontSize: 11,
+                      fontSize: 12,
                       marginTop: 12,
                       paddingTop: 12,
                       borderTop: "1px solid var(--hairline)",

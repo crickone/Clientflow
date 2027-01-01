@@ -341,7 +341,7 @@ function AccountPerformanceSection({
                     <td className="dt-num">
                       <span>
                         {int(c.results)}{" "}
-                        <span style={{ color: "var(--text-tertiary)", fontSize: 12.5 }}>
+                        <span style={{ color: "var(--text-tertiary)", fontSize: 13.5 }}>
                           {c.resultLabel.toLowerCase()}
                         </span>
                       </span>

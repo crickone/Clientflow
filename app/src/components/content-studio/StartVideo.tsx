@@ -188,7 +188,7 @@ export function StartVideo({ inventory, venueType }: StartVideoProps) {
               border: "none",
               background: mode === "ai_library" ? "var(--surface-3, var(--bg))" : "transparent",
               color: mode === "ai_library" ? "var(--text-primary)" : "var(--text-secondary)",
-              fontSize: 13.5,
+              fontSize: 14.5,
               fontWeight: mode === "ai_library" ? 600 : 500,
               fontFamily: "inherit",
               cursor: "pointer",
@@ -212,7 +212,7 @@ export function StartVideo({ inventory, venueType }: StartVideoProps) {
               border: "none",
               background: mode === "upload" ? "var(--surface-3, var(--bg))" : "transparent",
               color: mode === "upload" ? "var(--text-primary)" : "var(--text-secondary)",
-              fontSize: 13.5,
+              fontSize: 14.5,
               fontWeight: mode === "upload" ? 600 : 500,
               fontFamily: "inherit",
               cursor: "pointer",
@@ -227,7 +227,7 @@ export function StartVideo({ inventory, venueType }: StartVideoProps) {
 
       {mode === "upload" ? (
         <div style={{ display: "grid", gap: 14 }}>
-          <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-secondary)" }}>
+          <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-secondary)" }}>
             Drop your spoken clip and optional B-roll. Adonis transcribes your speech, matches studio B-roll, burns captions, and builds the edit.
           </p>
           <NewProjectForm />
@@ -249,7 +249,7 @@ export function StartVideo({ inventory, venueType }: StartVideoProps) {
                   ? "1px solid var(--hairline)"
                   : "1px dashed var(--warning, #d97706)",
                 background: "var(--surface-1)",
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
               }}
             >
@@ -284,7 +284,7 @@ export function StartVideo({ inventory, venueType }: StartVideoProps) {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   fontWeight: 500,
                   color: "var(--text-primary)",
                   textDecoration: "none",

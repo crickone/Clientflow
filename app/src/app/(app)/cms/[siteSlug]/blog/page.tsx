@@ -66,10 +66,10 @@ export default async function SiteBlogList(
             <Link key={p.id} href={`/cms/${site.slug}/blog/${p.id}`} style={{ display: "block" }}>
               <Card style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 15 }}>
+                  <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 16 }}>
                     {p.title}
                   </div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 3 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 3 }}>
                     /{p.slug ?? "—"} · updated {formatDate(new Date(p.updatedAt).toISOString())}
                   </div>
                 </div>

@@ -23,7 +23,7 @@ export default async function LibraryPage() {
           primarySite ? (
             <Link
               href={`/cms/${primarySite.slug}/media`}
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
             >
               Website media library
             </Link>

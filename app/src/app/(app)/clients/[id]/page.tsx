@@ -480,13 +480,13 @@ export default async function ClientProfile(
                             border: "1px solid var(--hairline)",
                             background: "var(--surface-2)",
                             color: "var(--text-primary)",
-                            fontSize: 13.5,
+                            fontSize: 14.5,
                             fontWeight: 500,
                             textDecoration: "none",
                           }}
                         >
                           <span>{p.title}</span>
-                          <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Open plan →</span>
+                          <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>Open plan →</span>
                         </Link>
                       ))}
                     </div>
@@ -688,7 +688,7 @@ export default async function ClientProfile(
                     <Card key={key}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <Badge>{klass.name}</Badge>
-                        <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                        <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>
                           {formatDate(klass.date)} · {formatTime(klass.startTime)}
                         </span>
                       </div>
@@ -710,7 +710,7 @@ export default async function ClientProfile(
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         {t && <Badge colour={t.colourHex}>{t.name}</Badge>}
-                        <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                        <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>
                           {formatDate(s.date)} · {s.durationMinutes}min
                         </span>
                       </div>
@@ -726,7 +726,7 @@ export default async function ClientProfile(
                       )}
                     </div>
                     {s.therapistNotes && (
-                      <div style={{ color: "var(--text-secondary)", fontSize: 14, whiteSpace: "pre-wrap" }}>
+                      <div style={{ color: "var(--text-secondary)", fontSize: 15, whiteSpace: "pre-wrap" }}>
                         {s.therapistNotes}
                       </div>
                     )}
@@ -740,13 +740,13 @@ export default async function ClientProfile(
         <TabsContent value="packages">
           {assignablePlans.length > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
-              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
                 {activeMembership
                   ? `Current plan: ${activeMembershipLabel}`
                   : `No active ${vocab.plan.toLowerCase()} yet.`}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Link href="/memberships" style={{ fontSize: 12.5, color: "var(--text-tertiary)", textDecoration: "none" }}>
+                <Link href="/memberships" style={{ fontSize: 13.5, color: "var(--text-tertiary)", textDecoration: "none" }}>
                   Manage all plans →
                 </Link>
                 <ClientAssignMembership
@@ -803,7 +803,7 @@ export default async function ClientProfile(
                       display: "flex",
                       justifyContent: "space-between",
                       color: "var(--text-tertiary)",
-                      fontSize: 12,
+                      fontSize: 13,
                     }}
                   >
                     <span>Since {formatDate(m.startDate)}, {formatEur(m.priceCents / 100)}</span>
@@ -843,7 +843,7 @@ export default async function ClientProfile(
                         display: "flex",
                         justifyContent: "space-between",
                         color: "var(--text-tertiary)",
-                        fontSize: 12,
+                        fontSize: 13,
                       }}
                     >
                       <span>{g.unlimitedSessions ? `Unlimited, ${g.sessionsUsed} used` : `${g.sessionsUsed} / ${g.sessionsTotal} used`}</span>
@@ -902,7 +902,7 @@ export default async function ClientProfile(
                         display: "flex",
                         justifyContent: "space-between",
                         color: "var(--text-tertiary)",
-                        fontSize: 12,
+                        fontSize: 13,
                       }}
                     >
                       <span>
@@ -1259,7 +1259,7 @@ function Empty({ message }: { message: string }) {
         border: "1px dashed var(--hairline)",
         borderRadius: "var(--radius)",
         color: "var(--text-tertiary)",
-        fontSize: 14,
+        fontSize: 15,
         textAlign: "center",
       }}
     >

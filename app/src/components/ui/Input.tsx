@@ -24,7 +24,7 @@ export const Input = React.forwardRef<
       borderRadius: "var(--radius-field)",
       padding: "13px 16px",
       color: "var(--text-primary)",
-      fontSize: 14.5,
+      fontSize: 15.5,
       outline: "none",
       fontFamily: "inherit",
       transition: "border-color 0.15s var(--ease), box-shadow 0.15s var(--ease)",
@@ -101,7 +101,7 @@ export const Textarea = React.forwardRef<
       borderRadius: "var(--radius-field)",
       padding: "13px 16px",
       color: "var(--text-primary)",
-      fontSize: 14.5,
+      fontSize: 15.5,
       outline: "none",
       fontFamily: "inherit",
       minHeight: 90,
@@ -143,7 +143,7 @@ export function Label({
       htmlFor={htmlFor}
       style={{
         display: "block",
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: 500,
         color: "var(--text-secondary)",
         marginBottom: 6,
@@ -161,7 +161,7 @@ export function FieldError({ message }: { message?: string }) {
     <div
       style={{
         color: "#dc2626",
-        fontSize: 12,
+        fontSize: 13,
         marginTop: 4,
       }}
     >

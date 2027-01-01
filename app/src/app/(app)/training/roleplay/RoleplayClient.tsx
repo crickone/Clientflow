@@ -50,11 +50,11 @@ function ScenarioPicker({ scenarios, onPick }: { scenarios: RoleplayScenario[]; 
               <DifficultyPill d={s.difficulty} />
               {result && <ResultBadge result={result} />}
             </div>
-            <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 19, textTransform: "uppercase", color: "var(--text-primary)", lineHeight: 1.15, marginBottom: 10 }}>
+            <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 20, textTransform: "uppercase", color: "var(--text-primary)", lineHeight: 1.15, marginBottom: 10 }}>
               {s.title}
             </div>
-            <p style={{ fontSize: 13.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>{s.setup}</p>
-            <div style={{ marginTop: 14, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
+            <p style={{ fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>{s.setup}</p>
+            <div style={{ marginTop: 14, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 14, color: "var(--text-secondary)" }}>
               <Phone size={13} /> Start scenario
             </div>
           </button>
@@ -73,7 +73,7 @@ function DifficultyPill({ d }: { d: "easy" | "medium" | "hard" }) {
   const { label, c } = map[d];
   return (
     <span style={{
-      fontSize: 10.5,
+      fontSize: 11.5,
       letterSpacing: "0.12em",
       textTransform: "uppercase",
       padding: "3px 10px",
@@ -95,7 +95,7 @@ function ResultBadge({ result }: { result: "success" | "partial" | "fail" }) {
   } as const;
   const { Icon, c, label } = map[result];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: c, fontWeight: 500 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: c, fontWeight: 500 }}>
       <Icon size={14} strokeWidth={2} />
       {label}
     </span>
@@ -149,18 +149,18 @@ function ScenarioPlayer({ scenario, onBack }: { scenario: RoleplayScenario; onBa
       </div>
 
       <Card style={{ padding: 28 }}>
-        <div style={{ fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 8 }}>
+        <div style={{ fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 8 }}>
           Scenario
         </div>
-        <h2 style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 22, textTransform: "uppercase", color: "var(--text-primary)", fontWeight: 400, marginBottom: 10 }}>
+        <h2 style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 23, textTransform: "uppercase", color: "var(--text-primary)", fontWeight: 400, marginBottom: 10 }}>
           {scenario.title}
         </h2>
-        <p style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>{scenario.setup}</p>
+        <p style={{ fontSize: 15, color: "var(--text-secondary)", lineHeight: 1.6 }}>{scenario.setup}</p>
       </Card>
 
       {/* Transcript */}
       <Card style={{ padding: 0, overflow: "hidden" }}>
-        <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--hairline)", background: "var(--surface-1)", fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500 }}>
+        <div style={{ padding: "16px 24px", borderBottom: "1px solid var(--hairline)", background: "var(--surface-1)", fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500 }}>
           Call transcript
         </div>
         <div style={{ padding: "20px 24px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -173,7 +173,7 @@ function ScenarioPlayer({ scenario, onBack }: { scenario: RoleplayScenario; onBa
         <EndPanel result={node.end.result} feedback={node.end.feedback} onRestart={restart} onBack={onBack} />
       ) : node.choices ? (
         <Card style={{ padding: 26 }}>
-          <div style={{ fontSize: 11, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 14 }}>
+          <div style={{ fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-tertiary)", fontWeight: 500, marginBottom: 14 }}>
             What do you say?
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -189,7 +189,7 @@ function ScenarioPlayer({ scenario, onBack }: { scenario: RoleplayScenario; onBa
                   borderRadius: "var(--radius-sm)",
                   cursor: "pointer",
                   fontFamily: "inherit",
-                  fontSize: 14.5,
+                  fontSize: 15.5,
                   color: "var(--text-primary)",
                   lineHeight: 1.55,
                   display: "flex",
@@ -207,7 +207,7 @@ function ScenarioPlayer({ scenario, onBack }: { scenario: RoleplayScenario; onBa
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   color: "var(--text-secondary)",
                   marginTop: 1,
@@ -236,7 +236,7 @@ function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
   if (entry.kind === "narrator") {
     return (
       <div style={{
-        fontSize: 12.5,
+        fontSize: 13.5,
         color: "var(--text-tertiary)",
         fontStyle: "italic",
         padding: "4px 0",
@@ -259,11 +259,11 @@ function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
         borderRadius: "var(--radius-sm)",
         borderTopLeftRadius: isCaller ? 4 : "var(--radius-sm)",
         borderTopRightRadius: isCaller ? "var(--radius-sm)" : 4,
-        fontSize: 14,
+        fontSize: 15,
         lineHeight: 1.55,
         position: "relative",
       }}>
-        <div style={{ fontSize: 10.5, letterSpacing: "0.14em", textTransform: "uppercase", opacity: 0.65, marginBottom: 4 }}>
+        <div style={{ fontSize: 11.5, letterSpacing: "0.14em", textTransform: "uppercase", opacity: 0.65, marginBottom: 4 }}>
           {isCaller ? "Caller" : "You"}
         </div>
         <div style={{ fontStyle: "italic" }}>"{entry.text}"</div>
@@ -275,7 +275,7 @@ function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
             left: isCaller ? -8 : "auto",
             background: tagColor,
             color: "#fff",
-            fontSize: 9.5,
+            fontSize: 10.5,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             padding: "2px 6px",
@@ -301,11 +301,11 @@ function EndPanel({ result, feedback, onRestart, onBack }: { result: "success" |
     <Card style={{ padding: 28, background: c.bg, borderColor: c.color }}>
       <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
         <c.Icon size={26} color={c.color} strokeWidth={2} />
-        <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 22, textTransform: "uppercase", color: c.color, fontWeight: 400 }}>
+        <div style={{ fontFamily: "var(--font-heading), sans-serif", fontSize: 23, textTransform: "uppercase", color: c.color, fontWeight: 400 }}>
           {c.label}
         </div>
       </div>
-      <p style={{ fontSize: 14.5, lineHeight: 1.65, color: "var(--text-primary)", marginBottom: 20 }}>{feedback}</p>
+      <p style={{ fontSize: 15.5, lineHeight: 1.65, color: "var(--text-primary)", marginBottom: 20 }}>{feedback}</p>
       <div style={{ display: "flex", gap: 12 }}>
         <Button variant="primary" onClick={onRestart}>
           <RotateCcw size={14} /> Run again

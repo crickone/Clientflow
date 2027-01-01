@@ -21,14 +21,14 @@ const pill = (on: boolean): CSSProperties => ({
   border: `1px solid ${on ? "var(--accent)" : "var(--hairline)"}`,
   background: on ? "var(--accent)" : "var(--surface-1)",
   color: on ? "var(--accent-contrast)" : "var(--text-primary)",
-  fontSize: 13.5,
+  fontSize: 14.5,
   fontWeight: on ? 600 : 500,
   fontFamily: "inherit",
   cursor: "pointer",
   textAlign: "left",
 });
-const question: CSSProperties = { fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", margin: "4px 0 8px" };
-const hint: CSSProperties = { fontSize: 12.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 };
+const question: CSSProperties = { fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)", margin: "4px 0 8px" };
+const hint: CSSProperties = { fontSize: 13.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 };
 
 function DayPicker(props: { value: DayPick; onChange: (v: DayPick) => void; date: string; onDate: (v: string) => void; today: string }) {
   const { value, onChange, date, onDate, today } = props;

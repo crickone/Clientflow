@@ -36,7 +36,7 @@ export const AI_WIDGETS = {
     render: (d: { spent: number; cap: number; over: boolean; display: string }) => (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <BarListView rows={[{ label: "AI spend", value: d.spent, display: d.display }]} max={d.cap} empty="" />
-        {d.over && <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Over the free allowance</div>}
+        {d.over && <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>Over the free allowance</div>}
       </div>
     ),
   },
@@ -92,7 +92,7 @@ export const AI_WIDGETS = {
     },
     render: (d: { currency: string; total: number; data: Record<string, string | number>[] }) =>
       d.total === 0 ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{empty}</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{empty}</div>
       ) : (
         <SeriesChart data={d.data} xKey="label" kind="bar" series={[{ key: "Spend", label: `Spend (${d.currency})` }]} />
       ),

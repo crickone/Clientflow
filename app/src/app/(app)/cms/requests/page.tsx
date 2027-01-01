@@ -43,12 +43,12 @@ export default async function RequestsPage() {
                   </span>
                   <Badge tone={STATUS_TONE[r.status] ?? "neutral"}>{r.status}</Badge>
                 </div>
-                <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 3 }}>
+                <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 3 }}>
                   {[r.contactName, r.contactEmail].filter(Boolean).join(" · ") || "No contact"} ·{" "}
                   {formatDate(new Date(r.createdAt).toISOString())}
                 </div>
                 {r.notes && (
-                  <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
+                  <p style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
                     {r.notes}
                   </p>
                 )}

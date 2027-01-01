@@ -89,7 +89,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <DialogPrimitive.Title
               style={{
                 fontFamily: "var(--font-heading), sans-serif",
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: 600,
                 letterSpacing: "-0.012em",
                 textTransform: "none",
@@ -101,7 +101,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               {opts?.title ?? ""}
             </DialogPrimitive.Title>
             {opts?.body && (
-              <DialogPrimitive.Description style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 22, lineHeight: 1.5 }}>
+              <DialogPrimitive.Description style={{ color: "var(--text-secondary)", fontSize: 15, marginBottom: 22, lineHeight: 1.5 }}>
                 {opts.body}
               </DialogPrimitive.Description>
             )}

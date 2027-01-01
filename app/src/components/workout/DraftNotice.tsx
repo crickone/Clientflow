@@ -23,7 +23,7 @@ export function DraftNotice({ restoredAt, onDiscard }: { restoredAt: number | nu
         border: "1px solid var(--hairline)",
         borderRadius: "var(--radius)",
         background: "var(--surface-1)",
-        fontSize: 13.5,
+        fontSize: 14.5,
         color: "var(--text-secondary)",
       }}
     >
@@ -41,5 +41,5 @@ export function DraftNotice({ restoredAt, onDiscard }: { restoredAt: number | nu
 /** Small "Draft kept" note beside the save buttons. */
 export function DraftSaved({ savedAt }: { savedAt: number | null }) {
   if (!savedAt) return null;
-  return <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginRight: "auto" }}>Draft kept on this device until you save</span>;
+  return <span style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginRight: "auto" }}>Draft kept on this device until you save</span>;
 }

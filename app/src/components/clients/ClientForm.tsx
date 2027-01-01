@@ -145,10 +145,10 @@ export function ClientForm({ client, showTrainingMode = false, clientAppOn = fal
               style={{ marginTop: 2 }}
             />
             <div>
-              <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 14 }}>
+              <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 15 }}>
                 Email link to create their app password
               </div>
-              <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+              <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>
                 When an email address is entered, we&apos;ll create their app login and email them a link to set their password and sign straight in.
               </div>
             </div>
@@ -173,10 +173,10 @@ export function ClientForm({ client, showTrainingMode = false, clientAppOn = fal
             style={{ marginTop: 2 }}
           />
           <div>
-            <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 14 }}>
+            <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 15 }}>
               GDPR consent on file
             </div>
-            <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 2 }}>
+            <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 2 }}>
               {client?.gdprConsentDate
                 ? `Recorded on ${new Date(client.gdprConsentDate).toLocaleDateString("en-IE")}`
                 : "Date will be recorded automatically when ticked"}

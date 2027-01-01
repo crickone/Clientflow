@@ -31,7 +31,7 @@ export function StoreSettingsForm({ initial, therapies }: { initial: StoreSettin
     });
   }
 
-  const check: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: "var(--text-primary)", cursor: "pointer", minHeight: 36 };
+  const check: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, fontSize: 15, color: "var(--text-primary)", cursor: "pointer", minHeight: 36 };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -66,11 +66,11 @@ export function StoreSettingsForm({ initial, therapies }: { initial: StoreSettin
 
       <Card>
         <CardLabel>Treatment vouchers</CardLabel>
-        <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+        <p style={{ margin: "0 0 12px", fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.55 }}>
           One session of a treatment at its list price. The name and price come from your services, so they follow any change you make there.
         </p>
         {therapies.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)" }}>No active services with a price yet.</p>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)" }}>No active services with a price yet.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {therapies.map((t) => (
@@ -97,7 +97,7 @@ export function StoreSettingsForm({ initial, therapies }: { initial: StoreSettin
             <Input id="vs-book" type="url" placeholder="Blank: your phone number" value={s.bookUrl} onChange={(e) => set("bookUrl", e.target.value)} />
           </div>
         </div>
-        <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+        <p style={{ margin: "10px 0 0", fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
           Irish law says gift vouchers last at least 5 years.
         </p>
         <div style={{ marginTop: 16 }}>
@@ -115,7 +115,7 @@ export function StoreSettingsForm({ initial, therapies }: { initial: StoreSettin
               border: "1px solid var(--border)",
               background: "var(--surface-2)",
               color: "var(--text-primary)",
-              fontSize: 14,
+              fontSize: 15,
             }}
           >
             <option value="default">Standard (brand colours)</option>

@@ -24,7 +24,7 @@ export function ContentStudioTabs() {
         gap: 8,
         marginBottom: 24,
         fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: 12,
+        fontSize: 13,
         letterSpacing: "0.04em",
         textTransform: "uppercase",
         color: "var(--text-tertiary)",

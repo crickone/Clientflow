@@ -149,7 +149,7 @@ export function BlockScopePicker({
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <span
                 style={{
-                  fontSize: 10.5,
+                  fontSize: 11.5,
                   textTransform: "uppercase",
                   letterSpacing: "0.08em",
                   color: "var(--text-tertiary)",
@@ -207,7 +207,7 @@ export function BlockScopePicker({
                       ? `color-mix(in srgb, ${t.colourHex || "var(--accent)"} 18%, var(--surface-2))`
                       : "transparent",
                     color: checked ? "var(--text-primary)" : "var(--text-secondary)",
-                    fontSize: 12,
+                    fontSize: 13,
                     fontFamily: "inherit",
                     cursor: "pointer",
                   }}
@@ -227,7 +227,7 @@ export function BlockScopePicker({
             })}
           </div>
 
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
             {selectedIds.length === 0
               ? "Select one or more treatments above, or leave empty to block the whole clinic."
               : "Only bookings for the selected treatments will be blocked; all other rooms stay open."}
@@ -502,7 +502,7 @@ export function QuickBlockDialog({
                           : "1px solid var(--hairline)",
                         background: active ? "var(--accent)" : "var(--bg)",
                         color: active ? "var(--accent-contrast, #fff)" : "var(--text-primary)",
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontFamily: "inherit",
                         cursor: "pointer",
                       }}

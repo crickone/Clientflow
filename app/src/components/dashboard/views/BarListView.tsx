@@ -24,7 +24,7 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             <div
               title={r.label}
               style={{
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-secondary)",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -36,7 +36,7 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             {r.sub && (
               <div
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: "var(--text-tertiary)",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -62,7 +62,7 @@ export function BarListView({ rows, empty, max }: { rows: BarRow[]; empty: strin
             </div>
             <div
               style={{
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-primary)",
                 textAlign: "right",
                 fontWeight: 600,

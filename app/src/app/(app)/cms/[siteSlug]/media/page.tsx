@@ -51,7 +51,7 @@ export default async function SiteMediaPage(
         actions={
           <Link
             href="/content-studio/library"
-            style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+            style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
           >
             Content Studio media
           </Link>

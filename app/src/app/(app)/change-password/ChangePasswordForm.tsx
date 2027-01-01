@@ -71,7 +71,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
         <h1
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 22,
+            fontSize: 23,
             fontWeight: 400,
             color: "var(--text-primary)",
             textTransform: "uppercase",
@@ -81,7 +81,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
         >
           {forced ? "Set a new password" : "Change password"}
         </h1>
-        <p style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 22 }}>
+        <p style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 22 }}>
           {forced
             ? "This is your first sign-in. Choose a new password to continue."
             : "Update the password for your account."}
@@ -131,7 +131,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
                 background: "rgba(220, 38, 38, 0.08)",
                 border: "1px solid rgba(220, 38, 38, 0.3)",
                 color: "#dc2626",
-                fontSize: 13,
+                fontSize: 14,
                 padding: "8px 12px",
                 borderRadius: "var(--radius)",
               }}
@@ -148,7 +148,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
               href="/settings"
               style={{
                 textAlign: "center",
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
                 textDecoration: "none",
                 marginTop: 4,

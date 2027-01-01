@@ -87,10 +87,10 @@ export function CallFlowView({
       {/* The arm switch, deliberately the first and loudest thing on the page. */}
       <Card style={{ padding: 20, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
         <div>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>
             Automatic calling is {flow.enabled ? "on" : "off"}
           </div>
-          <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5, maxWidth: 560 }}>
+          <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5, maxWidth: 560 }}>
             {flow.enabled
               ? "New leads are called automatically under the rules below. You can turn this off at any time and calls already queued will stop."
               : "Nothing is called automatically. You can still call any lead by hand from their page — that always works, and ignores the calling hours below."}
@@ -139,15 +139,15 @@ export function CallFlowView({
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <span style={{ fontSize: 14.5, fontWeight: 600 }}>{step.title}</span>
+                      <span style={{ fontSize: 15.5, fontWeight: 600 }}>{step.title}</span>
                       {editable && (
-                        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                           {isOpen ? "click to close" : "click to edit"}
                         </span>
                       )}
                     </div>
                     {step.detail && (
-                      <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5 }}>
+                      <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: "4px 0 0", lineHeight: 1.5 }}>
                         {step.detail}
                       </p>
                     )}
@@ -161,8 +161,8 @@ export function CallFlowView({
                               paddingLeft: 12,
                             }}
                           >
-                            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{b.label}</div>
-                            <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>{b.detail}</div>
+                            <div style={{ fontSize: 14.5, fontWeight: 600 }}>{b.label}</div>
+                            <div style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>{b.detail}</div>
                           </div>
                         ))}
                       </div>
@@ -191,9 +191,9 @@ export function CallFlowView({
 
       {/* What the flow is about to do — the honest answer to "who is this thing going to ring?" */}
       <Card style={{ padding: 20 }}>
-        <div style={{ fontSize: 14.5, fontWeight: 600 }}>Up next</div>
+        <div style={{ fontSize: 15.5, fontWeight: 600 }}>Up next</div>
         {pending.length === 0 ? (
-          <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: "6px 0 0" }}>
+          <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: "6px 0 0" }}>
             Nothing queued. {flow.enabled ? "New leads will appear here once they arrive." : "Automatic calling is off."}
           </p>
         ) : (
@@ -240,7 +240,7 @@ function StepEditor({
 }) {
   if (step.kind === "trigger") {
     return (
-      <p style={{ fontSize: 13.5, color: "var(--text-secondary)", margin: 0, lineHeight: 1.5 }}>
+      <p style={{ fontSize: 14.5, color: "var(--text-secondary)", margin: 0, lineHeight: 1.5 }}>
         Use the switch at the top of the page to turn automatic calling on or off. Leads from Facebook lead ads,
         website forms and manual entry all start this flow.
       </p>
@@ -259,7 +259,7 @@ function StepEditor({
           value={flow.triggerDelayMinutes}
           onChange={(e) => patch({ triggerDelayMinutes: Number(e.target.value) })}
         />
-        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
+        <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
           Calling within a few minutes converts far better than the next day. Zero calls the instant the lead lands,
           which some people find startling.
         </p>
@@ -304,7 +304,7 @@ function StepEditor({
             <Input id="to" type="time" value={flow.windowEnd} onChange={(e) => patch({ windowEnd: e.target.value })} />
           </div>
         </div>
-        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.5 }}>
           Irish time. These hours apply to automatic calls only — calling a lead by hand from their page always works.
           Do-not-call, the spend cap and your remaining minutes are always checked and can&apos;t be turned off here.
         </p>
@@ -329,7 +329,7 @@ function StepEditor({
                 borderRadius: "var(--radius)",
                 padding: "10px 14px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
                 cursor: "pointer",
               }}
@@ -365,7 +365,7 @@ function StepEditor({
             />
           </div>
         </div>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>
           <input
             type="checkbox"
             checked={flow.notifyOnComplete}
@@ -375,7 +375,7 @@ function StepEditor({
         </label>
         <div>
           <Badge>Always on</Badge>
-          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
+          <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", margin: "6px 0 0", lineHeight: 1.5 }}>
             If someone asks not to be called, they are marked do-not-call immediately and never called again. That
             isn&apos;t configurable — it&apos;s a legal obligation, not a preference.
           </p>

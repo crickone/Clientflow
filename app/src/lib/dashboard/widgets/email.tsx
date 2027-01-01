@@ -97,7 +97,7 @@ export const EMAIL_WIDGETS = {
     },
     render: (data: Record<string, string | number>[]) =>
       data.every((r) => r.Adds === 0 && r.Unsubscribes === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No contacts joined or left in this period.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No contacts joined or left in this period.</div>
       ) : (
         <SeriesChart
           data={data}
@@ -165,7 +165,7 @@ export const EMAIL_WIDGETS = {
     },
     render: (data: Record<string, string | number>[]) =>
       data.every((r) => r.Opens === 0 && r.Clicks === 0) ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No opens or clicks recorded in this period.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No opens or clicks recorded in this period.</div>
       ) : (
         <SeriesChart
           data={data}
@@ -213,17 +213,17 @@ export const EMAIL_WIDGETS = {
     },
     render: (d: { any: boolean; rows: { label: string; rate: number | null; limit: number }[] }) =>
       !d.any ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{EMPTY_PERIOD}</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{EMPTY_PERIOD}</div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {d.rows.map((r) => {
             const over = r.rate !== null && r.rate > r.limit;
             return (
               <div key={r.label}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: over ? "var(--danger, #e5484d)" : "var(--text-primary)" }}>
+                <div style={{ fontSize: 14.5, fontWeight: 600, color: over ? "var(--danger, #e5484d)" : "var(--text-primary)" }}>
                   {r.label} {r.rate ?? 0}%
                 </div>
-                <div style={{ fontSize: 12, color: over ? "var(--danger, #e5484d)" : "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: over ? "var(--danger, #e5484d)" : "var(--text-tertiary)" }}>
                   {over ? `over the ${r.limit}% limit` : `healthy under ${r.limit}%`}
                 </div>
               </div>
@@ -240,7 +240,7 @@ export const EMAIL_WIDGETS = {
     },
     render: (d: { rows: { label: string; value: number }[]; total: number }) => (
       <div>
-        <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 8 }}>{num(d.total)} total</div>
+        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 8 }}>{num(d.total)} total</div>
         <BarListView rows={d.rows} empty="No suppressed addresses." />
       </div>
     ),
@@ -306,7 +306,7 @@ export const EMAIL_WIDGETS = {
               <div key={m.label} style={{ display: "flex", alignItems: "baseline", gap: 7 }}>
                 <span
                   style={{
-                    fontSize: 19,
+                    fontSize: 20,
                     fontWeight: 600,
                     letterSpacing: "-0.02em",
                     fontVariantNumeric: "tabular-nums",
@@ -315,12 +315,12 @@ export const EMAIL_WIDGETS = {
                 >
                   {num(m.value)}
                 </span>
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>{m.label}</span>
+                <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>{m.label}</span>
               </div>
             ))}
           </div>
           {d.sent === 0 && d.failed === 0 ? (
-            <div style={{ padding: "12px 0", color: "var(--text-tertiary)", fontSize: 14 }}>
+            <div style={{ padding: "12px 0", color: "var(--text-tertiary)", fontSize: 15 }}>
               {d.queued > 0
                 ? `No automated emails sent in this period: ${num(d.queued)} queued to send.`
                 : "No automated or follow-up emails sent in this period."}

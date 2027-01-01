@@ -52,10 +52,10 @@ export function LaunchProgress({ images, adSets, ads }: { images: number; adSets
 .lp{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(6px)}
 .lp__card{width:min(440px,100%);padding:32px 28px;border-radius:var(--radius-lg,16px);background:var(--surface-1,var(--bg));border:1px solid var(--hairline);box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center}
 .lp__mark{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:999px;background:var(--text-primary);color:var(--bg);animation:lp-rise 1.6s ease-in-out infinite}
-.lp h2{margin:18px 0 6px;font-size:20px;color:var(--text-primary)}
-.lp__note{margin:0 0 20px;font-size:13.5px;color:var(--text-tertiary)}
+.lp h2{margin:18px 0 6px;font-size:21px;color:var(--text-primary)}
+.lp__note{margin:0 0 20px;font-size:14.5px;color:var(--text-tertiary)}
 .lp__steps{list-style:none;margin:0;padding:0;display:grid;gap:12px;text-align:left}
-.lp__steps li{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--text-tertiary);transition:color .25s ease}
+.lp__steps li{display:flex;align-items:center;gap:12px;font-size:15px;color:var(--text-tertiary);transition:color .25s ease}
 .lp__steps li[data-state="now"]{color:var(--text-primary);font-weight:600}
 .lp__steps li[data-state="done"]{color:var(--text-secondary)}
 .lp__tick{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;border:1.5px solid var(--hairline-strong)}

@@ -133,10 +133,10 @@ export function ContactImportWizard({
             style={dropzone}
           >
             <FileUp size={28} color="var(--accent)" />
-            <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>
+            <div style={{ fontSize: 16, color: "var(--text-primary)", fontWeight: 500 }}>
               Drop a CSV here, or click to choose
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
               Exports from Mailchimp, GoHighLevel, HubSpot and most CRMs work. Comma, tab or
               semicolon separated. We&apos;ll map the columns in the next step.
             </div>
@@ -162,7 +162,7 @@ export function ContactImportWizard({
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
             {CONTACT_FIELDS.map((field) => (
               <div key={field} style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 12, alignItems: "center" }}>
-                <label htmlFor={`map-${field}`} style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+                <label htmlFor={`map-${field}`} style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
                   {CONTACT_FIELD_LABELS[field]}
                   {field === "email" && <span style={{ color: "var(--accent)" }}> *</span>}
                 </label>
@@ -290,7 +290,7 @@ function Stepper({ step }: { step: number }) {
               display: "flex",
               alignItems: "center",
               gap: 7,
-              fontSize: 12.5,
+              fontSize: 13.5,
               color: active ? "var(--text-primary)" : done ? "var(--text-secondary)" : "var(--text-tertiary)",
             }}
           >
@@ -301,7 +301,7 @@ function Stepper({ step }: { step: number }) {
                 borderRadius: 999,
                 display: "grid",
                 placeItems: "center",
-                fontSize: 11,
+                fontSize: 12,
                 background: active ? "var(--accent)" : done ? "rgba(34,197,94,0.16)" : "var(--surface-2)",
                 color: active ? "#0a0a0c" : done ? "#22c55e" : "var(--text-tertiary)",
                 border: "1px solid var(--hairline)",
@@ -337,18 +337,18 @@ function Stat({ label, tone }: { label: string; tone: "good" | "bad" | "muted" |
     info: { bg: "rgba(96,165,250,0.12)", fg: "#60a5fa" },
   }[tone];
   return (
-    <span style={{ fontSize: 12.5, fontWeight: 500, padding: "4px 10px", borderRadius: 7, background: c.bg, color: c.fg }}>
+    <span style={{ fontSize: 13.5, fontWeight: 500, padding: "4px 10px", borderRadius: 7, background: c.bg, color: c.fg }}>
       {label}
     </span>
   );
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{children}</div>;
+  return <div style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{children}</div>;
 }
 function Warn({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: 12, fontSize: 12.5, color: "#fbbf24", background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", padding: "8px 12px", borderRadius: "var(--radius)" }}>
+    <div style={{ marginTop: 12, fontSize: 13.5, color: "#fbbf24", background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.2)", padding: "8px 12px", borderRadius: "var(--radius)" }}>
       {children}
     </div>
   );
@@ -378,7 +378,7 @@ const dropzone: React.CSSProperties = {
   cursor: "pointer",
   background: "var(--surface-2)",
 };
-const hint: React.CSSProperties = { fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.55, margin: 0 };
+const hint: React.CSSProperties = { fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.55, margin: 0 };
 const select: React.CSSProperties = {
   height: 36,
   padding: "0 10px",
@@ -386,5 +386,5 @@ const select: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };

@@ -165,8 +165,8 @@ export function LeadImportWizard({
             style={dropzone}
           >
             <FileUp size={28} color="var(--accent)" />
-            <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>Drop a CSV here, or click to choose</div>
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 16, color: "var(--text-primary)", fontWeight: 500 }}>Drop a CSV here, or click to choose</div>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", textAlign: "center", maxWidth: 460, lineHeight: 1.5 }}>
               A lead list from GoHighLevel, Facebook lead forms or a spreadsheet. Comma, tab or semicolon separated. Up to{" "}
               {MAX_IMPORT_ROWS.toLocaleString()} rows and about {LIMIT_MB} MB. You match the columns in the next step.
             </div>
@@ -194,10 +194,10 @@ export function LeadImportWizard({
               const sample = parsed.rows.find((r) => (r[col] ?? "").trim())?.[col]?.trim() ?? "";
               return (
                 <div key={col} style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 12, alignItems: "center" }}>
-                  <label htmlFor={`col-${col}`} style={{ fontSize: 13.5, color: "var(--text-secondary)", minWidth: 0 }}>
+                  <label htmlFor={`col-${col}`} style={{ fontSize: 14.5, color: "var(--text-secondary)", minWidth: 0 }}>
                     <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h || `Column ${col + 1}`}</div>
                     {sample && (
-                      <div style={{ fontSize: 12, color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sample}</div>
+                      <div style={{ fontSize: 13, color: "var(--text-tertiary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sample}</div>
                     )}
                   </label>
                   <select
@@ -239,7 +239,7 @@ export function LeadImportWizard({
           <p style={hint}>New leads land on this board, in this column. Leads you already have stay where they are.</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
             <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 12, alignItems: "center" }}>
-              <label htmlFor="import-board" style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+              <label htmlFor="import-board" style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
                 Board
               </label>
               <select id="import-board" value={boardId} onChange={(e) => pickBoard(Number(e.target.value))} style={select}>
@@ -251,7 +251,7 @@ export function LeadImportWizard({
               </select>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "160px 1fr", gap: 12, alignItems: "center" }}>
-              <label htmlFor="import-column" style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+              <label htmlFor="import-column" style={{ fontSize: 14.5, color: "var(--text-secondary)" }}>
                 Column
               </label>
               <select id="import-column" value={stageId ?? ""} onChange={(e) => setStageId(Number(e.target.value))} style={select}>
@@ -323,7 +323,7 @@ export function LeadImportWizard({
             </table>
           </div>
 
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)", margin: "6px 0 0" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)", margin: "6px 0 0" }}>
             <input type="checkbox" checked={followUps} onChange={(e) => setFollowUps(e.target.checked)} />
             Start follow-ups for these leads
           </label>

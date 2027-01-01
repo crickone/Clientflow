@@ -34,7 +34,7 @@ export default async function FacebookSettingsPage(props: { searchParams?: Promi
         <Card style={{ marginBottom: 16, padding: "16px 18px" }}>
           <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
             <Info size={16} aria-hidden style={{ flexShrink: 0, marginTop: 2, color: "var(--warning)" }} />
-            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>{error}</p>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>{error}</p>
           </div>
         </Card>
       )}

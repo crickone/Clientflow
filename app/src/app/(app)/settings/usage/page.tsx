@@ -49,10 +49,10 @@ export default async function UsagePage(props: { searchParams: Promise<{ m?: str
         subtitle="What the AI has cost this account each month, and what it was for."
         actions={
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-            <Link href="/agents" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+            <Link href="/agents" style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}>
               AI model & credits
             </Link>
-            <Link href="/settings/billing" style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}>
+            <Link href="/settings/billing" style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}>
               Billing
             </Link>
           </div>

@@ -138,7 +138,7 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
                     background: active ? "var(--surface-2)" : "var(--bg)",
                     color: "var(--text-primary)",
                     cursor: "pointer",
-                    fontSize: 13,
+                    fontSize: 14,
                     fontFamily: "inherit",
                   }}
                 >
@@ -167,7 +167,7 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
           {videoProjects.length === 0 ? (
             <div
               style={{
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-tertiary)",
                 padding: "10px 14px",
                 border: "1px dashed var(--hairline)",
@@ -191,7 +191,7 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
                 borderRadius: "var(--radius)",
                 padding: "10px 14px",
                 color: "var(--text-primary)",
-                fontSize: 14,
+                fontSize: 15,
                 fontFamily: "inherit",
               }}
             >
@@ -210,7 +210,7 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
           )}
           <div
             style={{
-              fontSize: 11,
+              fontSize: 12,
               color: "var(--text-tertiary)",
               marginTop: 6,
               letterSpacing: "0.04em",
@@ -257,7 +257,7 @@ export function NewBlogForm({ therapies, videoProjects }: Props) {
         </div>
       </div>
 
-      {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
+      {error && <div style={{ color: "#dc2626", fontSize: 14 }}>{error}</div>}
 
       <div
         style={{
@@ -307,7 +307,7 @@ function ModeOption({
     >
       <div
         style={{
-          fontSize: 13,
+          fontSize: 14,
           fontWeight: 500,
           color: "var(--text-primary)",
         }}
@@ -316,7 +316,7 @@ function ModeOption({
       </div>
       <div
         style={{
-          fontSize: 11,
+          fontSize: 12,
           color: "var(--text-tertiary)",
           letterSpacing: "0.02em",
         }}

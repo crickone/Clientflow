@@ -74,7 +74,7 @@ export function AcceptInviteForm({
         <h1
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 22,
+            fontSize: 23,
             fontWeight: 400,
             color: "var(--text-primary)",
             textAlign: "center",
@@ -87,7 +87,7 @@ export function AcceptInviteForm({
         <p
           style={{
             color: "var(--text-secondary)",
-            fontSize: 13,
+            fontSize: 14,
             textAlign: "center",
             marginBottom: 24,
           }}
@@ -140,7 +140,7 @@ export function AcceptInviteForm({
                 background: "rgba(220, 38, 38, 0.08)",
                 border: "1px solid rgba(220, 38, 38, 0.3)",
                 color: "#dc2626",
-                fontSize: 13,
+                fontSize: 14,
                 padding: "8px 12px",
                 borderRadius: "var(--radius)",
               }}

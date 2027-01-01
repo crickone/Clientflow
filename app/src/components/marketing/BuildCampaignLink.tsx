@@ -50,7 +50,7 @@ export function BuildCampaignLink({
         alignItems: "center",
         justifyContent: "center",
         gap: iconOnly ? 0 : 6,
-        fontSize: compact ? 11.5 : 12.5,
+        fontSize: compact ? 12.5 : 13.5,
         fontWeight: 600,
         color: "var(--accent-ink)",
         background: "var(--accent-soft)",

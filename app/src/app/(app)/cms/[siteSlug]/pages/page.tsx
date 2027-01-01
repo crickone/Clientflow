@@ -50,7 +50,7 @@ export default async function SitePagesList(
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>
                     {p.title || p.path}
                   </div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 12 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 13 }}>
                     {p.path} · {templateLabel.get(p.templateId) ?? p.templateId}
                   </div>
                 </div>

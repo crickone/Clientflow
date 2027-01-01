@@ -45,14 +45,14 @@ export default async function RunPage(props: { params: Promise<{ key: string; ru
           lead ? (
             <Link
               href={`/leads/${lead.id}`}
-              style={{ fontSize: 13, color: "var(--text-secondary)", textDecoration: "underline" }}
+              style={{ fontSize: 14, color: "var(--text-secondary)", textDecoration: "underline" }}
             >
               Open lead
             </Link>
           ) : undefined
         }
       />
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", color: "var(--text-secondary)", fontSize: 13.5, marginBottom: 20 }}>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", color: "var(--text-secondary)", fontSize: 14.5, marginBottom: 20 }}>
         {lead?.contact && <span>{lead.contact}</span>}
         <span>Entered {fmtWhen(run.startedAt)}</span>
         <Badge tone={run.status === "active" ? "info" : run.status === "stopped" ? "success" : "neutral"} dot={run.status === "active"}>
@@ -62,7 +62,7 @@ export default async function RunPage(props: { params: Promise<{ key: string; ru
       </div>
 
       {steps.length === 0 ? (
-        <Card style={{ padding: 20, color: "var(--text-tertiary)", fontSize: 14 }}>No steps were planned for this run.</Card>
+        <Card style={{ padding: 20, color: "var(--text-tertiary)", fontSize: 15 }}>No steps were planned for this run.</Card>
       ) : (
         <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 12 }}>
           {steps.map((s) => {
@@ -72,20 +72,20 @@ export default async function RunPage(props: { params: Promise<{ key: string; ru
               <li key={s.id}>
                 <Card style={{ padding: 16, display: "grid", gap: 8 }}>
                   <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+                    <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
                       {isMessage ? channelLabel(s.channel) : KIND[s.kind] ?? s.kind}
                     </strong>
                     <Badge tone={st.tone}>{st.label}</Badge>
-                    <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginLeft: "auto" }}>
+                    <span style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginLeft: "auto" }}>
                       {s.sentAt ? `Sent ${fmtWhen(s.sentAt)}` : `${s.status === "queued" || s.status === "held" ? "Due" : "Was due"} ${fmtWhen(s.dueAt)}`}
                     </span>
                   </div>
-                  {isMessage && s.subject && <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>Subject: {s.subject}</div>}
+                  {isMessage && s.subject && <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>Subject: {s.subject}</div>}
                   {isMessage && s.body && (
-                    <div style={{ fontSize: 14, lineHeight: 1.55, color: "var(--text-secondary)", whiteSpace: "pre-wrap" }}>{s.body}</div>
+                    <div style={{ fontSize: 15, lineHeight: 1.55, color: "var(--text-secondary)", whiteSpace: "pre-wrap" }}>{s.body}</div>
                   )}
-                  {s.sendTo && <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>To {s.sendTo}</div>}
-                  {s.error && <div style={{ fontSize: 12.5, color: "var(--danger, #e5484d)" }}>{s.error}</div>}
+                  {s.sendTo && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>To {s.sendTo}</div>}
+                  {s.error && <div style={{ fontSize: 13.5, color: "var(--danger, #e5484d)" }}>{s.error}</div>}
                 </Card>
               </li>
             );

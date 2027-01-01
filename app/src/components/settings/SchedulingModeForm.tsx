@@ -65,13 +65,13 @@ export function SchedulingModeForm({ current }: { current: SchedulingMode }) {
               }}
             >
               <Icon size={18} strokeWidth={1.75} style={{ color: selected ? "var(--accent)" : "var(--text-secondary)" }} />
-              <span style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{o.title}</span>
-              <span style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>{o.desc}</span>
+              <span style={{ fontSize: 16, fontWeight: 600, color: "var(--text-primary)" }}>{o.title}</span>
+              <span style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>{o.desc}</span>
             </button>
           );
         })}
       </div>
-      <div style={{ color: "var(--text-tertiary)", fontSize: 12, lineHeight: 1.5 }}>
+      <div style={{ color: "var(--text-tertiary)", fontSize: 13, lineHeight: 1.5 }}>
         Switching modes never deletes your data. Hybrid mode shows both Timetable and Appointments in the sidebar, plus a dedicated Recovery tab inside the member app.
       </div>
       <SaveStatus autosave={autosave} sticky={false} />

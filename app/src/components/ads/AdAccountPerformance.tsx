@@ -53,7 +53,7 @@ export function AdAccountPerformance({ overview }: { overview: AdsOverview }) {
               padding: "6px 11px",
               borderRadius: 999,
               border: "1px solid var(--hairline)",
-              fontSize: 12,
+              fontSize: 13,
               textDecoration: "none",
             }}
           >
@@ -71,7 +71,7 @@ export function AdAccountPerformance({ overview }: { overview: AdsOverview }) {
 function Account({ account: a, several }: { account: AccountPerformance; several: boolean }) {
   if (a.error) {
     return (
-      <Card style={{ padding: "16px 18px", fontSize: 13.5, lineHeight: 1.55 }}>
+      <Card style={{ padding: "16px 18px", fontSize: 14.5, lineHeight: 1.55 }}>
         {several && <div style={{ fontWeight: 600, marginBottom: 4 }}>{a.name}</div>}
         Meta did not return this ad account&apos;s numbers: {a.error}
       </Card>
@@ -96,7 +96,7 @@ function Account({ account: a, several }: { account: AccountPerformance; several
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
-      {several && <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{a.name}</div>}
+      {several && <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>{a.name}</div>}
       <div className="bs-tiles">
         {tiles.map(([label, value]) => (
           <div key={label} className="bs-tile">
@@ -107,7 +107,7 @@ function Account({ account: a, several }: { account: AccountPerformance; several
       </div>
 
       {a.campaigns.length === 0 ? (
-        <Card style={{ padding: "16px 18px", fontSize: 13.5, color: "var(--text-secondary)" }}>
+        <Card style={{ padding: "16px 18px", fontSize: 14.5, color: "var(--text-secondary)" }}>
           No campaign spent anything in this period.{a.quiet ? ` ${a.quiet} paused or ended campaign${a.quiet === 1 ? " is" : "s are"} on the account.` : ""}
         </Card>
       ) : (

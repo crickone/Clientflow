@@ -102,7 +102,7 @@ export function SalesLedgerView({
                       alignItems: "center",
                       padding: "2px 8px",
                       borderRadius: 999,
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: 500,
                       background: r.isRecurring ? "var(--accent-soft, rgba(16,185,129,0.12))" : "var(--surface-2)",
                       color: r.isRecurring ? "var(--accent)" : "var(--text-secondary)",
@@ -138,7 +138,7 @@ export function SalesLedgerView({
         </table>
       </div>
       {totalCount > rows.length && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, color: "var(--text-tertiary)", paddingTop: 2 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13.5, color: "var(--text-tertiary)", paddingTop: 2 }}>
           <span>
             Showing latest {rows.length} of {totalCount} sales
           </span>

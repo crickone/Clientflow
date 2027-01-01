@@ -82,11 +82,11 @@ export const FRONTDESK_WIDGETS = {
     render: (d: { rows: { label: string; pct: number | null; booked: number; open: number }[]; overallPct: number | null; capped: boolean; shown: number }) => {
       const open = d.rows.filter((r) => r.open > 0);
       if (open.length === 0) {
-        return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No opening hours fall in this period.</div>;
+        return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No opening hours fall in this period.</div>;
       }
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
             {d.overallPct === null ? "No open time" : `${d.overallPct}% of opening hours booked`}
             {d.capped ? `, last ${d.shown} days of the period` : ""}
           </div>

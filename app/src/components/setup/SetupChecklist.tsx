@@ -487,7 +487,7 @@ function ToggleGroup<T extends string>({
             onClick={() => onChange(o.value)}
             style={{
               padding: "6px 12px",
-              fontSize: 12.5,
+              fontSize: 13.5,
               fontWeight: 500,
               fontFamily: "inherit",
               border: "none",

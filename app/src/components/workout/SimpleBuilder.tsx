@@ -44,7 +44,7 @@ export function SimpleBuilder({ initial }: { initial: ProgramInput }) {
         <Button variant="ghost" size="icon" onClick={() => router.push("/workout")} aria-label="Back">
           <ArrowLeft size={16} />
         </Button>
-        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 24, textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontFamily: "var(--font-heading), sans-serif", fontSize: 25, textTransform: "uppercase" }}>
           {initial.id ? "Edit" : "Create a"} Program
         </h1>
       </div>

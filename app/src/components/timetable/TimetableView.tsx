@@ -826,7 +826,7 @@ function CreateDialog({
                   if (e.target.checked && days.length === 0) setDays([dowOf(theDate)]);
                 }}
               />
-              <span style={{ fontSize: 13, color: "var(--text-primary)" }}>Repeat weekly</span>
+              <span style={{ fontSize: 14, color: "var(--text-primary)" }}>Repeat weekly</span>
             </label>
             {repeat && (
               <div style={{ marginTop: 12 }}>
@@ -843,7 +843,7 @@ function CreateDialog({
                         border: "1px solid var(--hairline)",
                         background: days.includes(i) ? "var(--accent)" : "transparent",
                         color: days.includes(i) ? "#fff" : "var(--text-secondary)",
-                        fontSize: 11,
+                        fontSize: 12,
                         cursor: "pointer",
                         fontFamily: "var(--font-mono), monospace",
                       }}
@@ -941,10 +941,10 @@ function CreateDialog({
                 style={{ marginTop: 2 }}
               />
               <span>
-                <span style={{ display: "block", fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+                <span style={{ display: "block", fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>
                   Requires session credit
                 </span>
-                <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                <span style={{ display: "block", fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                   Turn off for free member classes such as mobility or fitness testing.
                 </span>
               </span>
@@ -1100,7 +1100,7 @@ function SessionSheet({
                     style={{
                       margin: 0,
                       fontFamily: "var(--font-heading), sans-serif",
-                      fontSize: 22,
+                      fontSize: 23,
                       textTransform: "uppercase",
                       lineHeight: 1.1,
                     }}
@@ -1118,7 +1118,7 @@ function SessionSheet({
                 <div
                   style={{
                     marginTop: 6,
-                    fontSize: 13,
+                    fontSize: 14,
                     color: "var(--text-secondary)",
                     fontFamily: "var(--font-mono), monospace",
                   }}
@@ -1140,7 +1140,7 @@ function SessionSheet({
                   flexWrap: "wrap",
                   gap: 14,
                   marginTop: 12,
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   color: "var(--text-secondary)",
                 }}
               >
@@ -1171,11 +1171,11 @@ function SessionSheet({
                 background: "var(--surface-2)",
               }}
             >
-              <span style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>Spaces filled</span>
+              <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>Spaces filled</span>
               <span
                 style={{
                   fontFamily: "var(--font-mono), monospace",
-                  fontSize: 14,
+                  fontSize: 15,
                   color: full ? "var(--accent-ink)" : "var(--text-primary)",
                 }}
               >
@@ -1200,7 +1200,7 @@ function SessionSheet({
             )}
 
             {session.description && (
-              <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: "12px 0 0" }}>
+              <p style={{ fontSize: 14, color: "var(--text-secondary)", margin: "12px 0 0" }}>
                 {session.description}
               </p>
             )}
@@ -1246,7 +1246,7 @@ function SessionSheet({
                     {matches.map((c) => (
                       <button key={c.id} onClick={() => book(c.id)} disabled={pending} style={dropdownItem}>
                         <Avatar initials={initials(c.name)} size={26} />
-                        <span style={{ fontSize: 13 }}>{c.name}</span>
+                        <span style={{ fontSize: 14 }}>{c.name}</span>
                         <UserPlus size={14} style={{ marginLeft: "auto", color: "var(--text-tertiary)" }} />
                       </button>
                     ))}
@@ -1257,7 +1257,7 @@ function SessionSheet({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {session.attendees.length === 0 && (
-                <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: "6px 0" }}>
+                <div style={{ fontSize: 14, color: "var(--text-tertiary)", padding: "6px 0" }}>
                   No one booked in yet.
                 </div>
               )}
@@ -1269,7 +1269,7 @@ function SessionSheet({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
-                          fontSize: 13,
+                          fontSize: 14,
                           whiteSpace: "nowrap",
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -1546,10 +1546,10 @@ function EditSessionDialog({
                 style={{ marginTop: 2 }}
               />
               <span>
-                <span style={{ display: "block", fontSize: 13, color: "var(--text-primary)", fontWeight: 500 }}>
+                <span style={{ display: "block", fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>
                   Requires session credit
                 </span>
-                <span style={{ display: "block", fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+                <span style={{ display: "block", fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                   Turn off for free member classes such as mobility or fitness testing.
                 </span>
               </span>
@@ -1690,7 +1690,7 @@ function BookingRulesDialog({
                 checked={windowEnabled}
                 onChange={(e) => setWindowEnabled(e.target.checked)}
               />
-              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+              <span style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>
                 Limit how far in advance members can book
               </span>
             </label>
@@ -1716,7 +1716,7 @@ function BookingRulesDialog({
                 checked={bookingCutoffEnabled}
                 onChange={(e) => setBookingCutoffEnabled(e.target.checked)}
               />
-              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+              <span style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>
                 Default booking cutoff before class starts
               </span>
             </label>
@@ -1746,7 +1746,7 @@ function BookingRulesDialog({
                     />
                   </div>
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   {totalBookingMinutes > 0
                     ? `Booking closes ${formatCutoffDuration(totalBookingMinutes)} before class starts unless overridden on a class.`
                     : "Members can book right up until class start."}
@@ -1762,7 +1762,7 @@ function BookingRulesDialog({
                 checked={cancelCutoffEnabled}
                 onChange={(e) => setCancelCutoffEnabled(e.target.checked)}
               />
-              <span style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text-primary)" }}>
+              <span style={{ fontSize: 14.5, fontWeight: 500, color: "var(--text-primary)" }}>
                 Default cancel cutoff before class starts
               </span>
             </label>
@@ -1792,7 +1792,7 @@ function BookingRulesDialog({
                     />
                   </div>
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   {totalCancelMinutes > 0
                     ? `Cancellations close ${formatCutoffDuration(totalCancelMinutes)} before class starts unless overridden on a class.`
                     : "Members can cancel right up until class start."}
@@ -1836,14 +1836,14 @@ const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };
 
 const chip: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 4,
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.05em",
   color: "var(--text-tertiary)",
@@ -1855,7 +1855,7 @@ const chip: React.CSSProperties = {
 const metaRow: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5 };
 const sectionH: React.CSSProperties = {
   margin: 0,
-  fontSize: 12,
+  fontSize: 13,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-secondary)",

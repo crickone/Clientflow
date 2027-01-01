@@ -471,7 +471,7 @@ export function TeamSheetEditor({
         <div style={{ display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 20 }}>
           <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
                 Selected jersey #{selectedSlot ?? "—"}
               </div>
               {activeSlot && (activeSlot.clientId != null || activeSlot.customLabel) && (
@@ -502,7 +502,7 @@ export function TeamSheetEditor({
                 </div>
               )}
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
               Drag any player on the pitch, bench, or squad list to snap into a position or swap. Click a jersey to set Captain (C/VC).
             </div>
             <form onSubmit={assignCustomLabel} style={{ display: "flex", gap: 8 }}>
@@ -510,7 +510,7 @@ export function TeamSheetEditor({
                 placeholder="Or type guest / trialist name…"
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                style={{ padding: "8px 12px", fontSize: 13 }}
+                style={{ padding: "8px 12px", fontSize: 14 }}
               />
               <Button type="submit" variant="secondary" size="sm">
                 Place
@@ -520,8 +520,8 @@ export function TeamSheetEditor({
 
           <Card style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>Squad panel</div>
-              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>Squad panel</div>
+              <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                 {assignedClientIds.size}/{roster.length} placed
               </span>
             </div>
@@ -532,7 +532,7 @@ export function TeamSheetEditor({
                 style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "var(--text-tertiary)" }}
               />
               <Input
-                style={{ paddingLeft: 32, paddingTop: 8, paddingBottom: 8, fontSize: 13 }}
+                style={{ paddingLeft: 32, paddingTop: 8, paddingBottom: 8, fontSize: 14 }}
                 placeholder="Filter players or position…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -541,7 +541,7 @@ export function TeamSheetEditor({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 480, overflowY: "auto" }}>
               {sortedRoster.length === 0 ? (
-                <div style={{ fontSize: 13, color: "var(--text-tertiary)", padding: 16, textAlign: "center" }}>
+                <div style={{ fontSize: 14, color: "var(--text-tertiary)", padding: 16, textAlign: "center" }}>
                   No squad players found. Add players on the Squad page first.
                 </div>
               ) : (
@@ -617,7 +617,7 @@ export function TeamSheetEditor({
                         <div style={{ minWidth: 0 }}>
                           <div
                             style={{
-                              fontSize: 13.5,
+                              fontSize: 14.5,
                               fontWeight: 500,
                               color: "var(--text-primary)",
                               whiteSpace: "nowrap",
@@ -627,7 +627,7 @@ export function TeamSheetEditor({
                           >
                             {row.fullName}
                           </div>
-                          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", display: "flex", gap: 6, marginTop: 2 }}>
+                          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", display: "flex", gap: 6, marginTop: 2 }}>
                             {row.primaryPosition && <span>{row.primaryPosition}</span>}
                             {row.defaultJersey && <span>#{row.defaultJersey}</span>}
                             {injured && (
@@ -639,13 +639,13 @@ export function TeamSheetEditor({
                         </div>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 7, flexShrink: 0 }}>
-                        <span style={{ fontSize: 11.5, fontWeight: 600, color: rsvpColor }}>
+                        <span style={{ fontSize: 12.5, fontWeight: 600, color: rsvpColor }}>
                           {row.rsvpStatus ? GAA_RSVP_LABEL[row.rsvpStatus] : "Pending"}
                         </span>
                         {placedSlot && (
                           <span
                             style={{
-                              fontSize: 11.5,
+                              fontSize: 12.5,
                               fontWeight: 700,
                               padding: "2px 7px",
                               borderRadius: 6,

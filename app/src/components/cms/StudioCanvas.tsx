@@ -227,7 +227,7 @@ export function StudioCanvas({
     tb.style.cssText =
       "position:absolute;z-index:99999;display:none;gap:2px;background:#16161a;border-radius:8px;padding:4px;box-shadow:0 8px 28px rgba(0,0,0,.35)";
     const btn = (cmd: string, label: string, italic = false, bold = false) =>
-      `<button data-cmd="${cmd}" style="all:unset;cursor:pointer;color:#fff;font-size:12px;padding:5px 9px;border-radius:5px;${bold ? "font-weight:700;" : ""}${italic ? "font-style:italic;" : ""}">${label}</button>`;
+      `<button data-cmd="${cmd}" style="all:unset;cursor:pointer;color:#fff;font-size:13px;padding:5px 9px;border-radius:5px;${bold ? "font-weight:700;" : ""}${italic ? "font-style:italic;" : ""}">${label}</button>`;
     tb.innerHTML =
       btn("bold", "B", false, true) + btn("italic", "I", true) + btn("link", "Link") + btn("clear", "Clear");
     document.body.appendChild(tb);

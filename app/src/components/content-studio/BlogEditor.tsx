@@ -346,7 +346,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <span
             style={{
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 500,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -356,7 +356,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
             {status.label}
           </span>
           {savedAt && (
-            <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
               Saved {savedAt.toLocaleTimeString("en-IE", { hour12: false })}
             </span>
           )}
@@ -407,7 +407,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
             color: "#dc2626",
             padding: "10px 14px",
             borderRadius: "var(--radius)",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           Generation failed: {post.error ?? "unknown error"}
@@ -419,7 +419,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
         onChange={(e) => setTitle(e.target.value)}
         placeholder="Blog title"
         style={{
-          fontSize: 22,
+          fontSize: 23,
           fontFamily: "var(--font-heading), sans-serif",
           padding: "14px 18px",
           letterSpacing: "-0.005em",
@@ -456,7 +456,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
             borderRadius: "var(--radius)",
             background: "transparent",
             color: "var(--text-secondary)",
-            fontSize: 14,
+            fontSize: 15,
             cursor: "pointer",
           }}
         >
@@ -559,7 +559,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
       </div>
 
       {actionError && (
-        <div style={{ color: "#dc2626", fontSize: 13 }}>{actionError}</div>
+        <div style={{ color: "#dc2626", fontSize: 14 }}>{actionError}</div>
       )}
 
       <div
@@ -570,7 +570,7 @@ export function BlogEditor({ initial }: { initial: BlogPost }) {
           gap: 12,
         }}
       >
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           {content ? `${wordCount} words` : "—"}
         </div>
         <Button onClick={save} disabled={!dirty || saving || generating}>

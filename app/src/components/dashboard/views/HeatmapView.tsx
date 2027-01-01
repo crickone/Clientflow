@@ -3,7 +3,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function HeatmapView({ grid, empty }: { grid: number[][]; empty: string }) {
   const max = Math.max(0, ...grid.flat());
   if (max === 0) {
-    return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>{empty}</div>;
+    return <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>{empty}</div>;
   }
   return (
     <div style={{ display: "grid", gap: 10 }}>
@@ -23,7 +23,7 @@ export function HeatmapView({ grid, empty }: { grid: number[][]; empty: string }
               key={h}
               style={{
                 fontFamily: "var(--font-mono), monospace",
-                fontSize: 9.5,
+                fontSize: 10.5,
                 color: "var(--text-tertiary)",
                 textAlign: "left",
               }}
@@ -43,7 +43,7 @@ export function HeatmapView({ grid, empty }: { grid: number[][]; empty: string }
           alignItems: "center",
           justifyContent: "flex-end",
           gap: 6,
-          fontSize: 11,
+          fontSize: 12,
           color: "var(--text-tertiary)",
         }}
       >
@@ -69,7 +69,7 @@ export function HeatmapView({ grid, empty }: { grid: number[][]; empty: string }
 function HeatRow({ day, row, max }: { day: string; row: number[]; max: number }) {
   return (
     <>
-      <div style={{ fontSize: 11, color: "var(--text-tertiary)", fontWeight: 500 }}>{day}</div>
+      <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontWeight: 500 }}>{day}</div>
       {Array.from({ length: 24 }, (_, h) => {
         const v = row[h] ?? 0;
         return (

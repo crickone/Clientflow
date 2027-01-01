@@ -56,7 +56,7 @@ export function ChartTooltip({
         <div
           style={{
             fontFamily: "var(--font-mono), monospace",
-            fontSize: 10.5,
+            fontSize: 11.5,
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             color: "var(--text-tertiary)",
@@ -85,7 +85,7 @@ export function ChartTooltip({
                 alignItems: "center",
                 justifyContent: "space-between",
                 gap: 14,
-                fontSize: 12.5,
+                fontSize: 13.5,
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7, color: "var(--text-secondary)" }}>

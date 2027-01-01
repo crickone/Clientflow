@@ -69,7 +69,7 @@ export function EmailSettingsForm({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div
         style={{
-          fontSize: 13,
+          fontSize: 14,
           color: "var(--text-tertiary)",
           fontWeight: 500,
         }}
@@ -149,7 +149,7 @@ export function EmailSettingsForm({
       <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Mail size={16} strokeWidth={1.75} />
-          <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+          <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
             Send a test email
           </strong>
         </div>
@@ -181,7 +181,7 @@ export function EmailSettingsForm({
 
 function Hint({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ color: "var(--text-tertiary)", fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
+    <div style={{ color: "var(--text-tertiary)", fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
       {children}
     </div>
   );
@@ -210,7 +210,7 @@ function Banner({
         border: `1px solid ${palette.border}`,
         borderRadius: "var(--radius)",
         padding: "12px 14px",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.5,
         color: palette.fg,
       }}

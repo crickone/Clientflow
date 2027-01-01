@@ -746,11 +746,11 @@ export function VideoEditor({
             ) : (
               <Plus size={22} />
             )}
-            <div style={{ fontSize: 15, fontWeight: 600 }}>
+            <div style={{ fontSize: 16, fontWeight: 600 }}>
               {uploading ? "Adding your clip…" : "Drop to add as b-roll"}
             </div>
             {!uploading && (
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                 MP4, MOV, WebM or MKV
               </div>
             )}
@@ -772,9 +772,9 @@ export function VideoEditor({
           boxShadow: "var(--shadow-1)",
         }}
       >
-        <span style={{ fontSize: 13, fontWeight: 600 }}>{project.name}</span>
+        <span style={{ fontSize: 14, fontWeight: 600 }}>{project.name}</span>
         {rendering && (
-          <span style={{ fontSize: 12, color: "#7c3aed" }}>
+          <span style={{ fontSize: 13, color: "#7c3aed" }}>
             {project.generationStage ||
               (project.status === "rendering"
                 ? "Rendering…"
@@ -819,7 +819,7 @@ export function VideoEditor({
               borderRadius: "var(--radius)",
               background: pending ? "var(--warning-soft)" : "transparent",
               border: `1px solid ${pending ? "var(--warning)" : "var(--grid)"}`,
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             <RotateCw
@@ -890,7 +890,7 @@ export function VideoEditor({
             background: "rgba(220,38,38,0.06)",
             border: "1px solid rgba(220,38,38,0.25)",
             color: "#b91c1c",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           <AlertTriangle size={15} /> {error}
@@ -1004,11 +1004,11 @@ export function VideoEditor({
 
         {/* b-roll tray — click a clip to drop a cutaway at the playhead */}
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--hairline)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ fontSize: 10, textTransform: "uppercase", color: "var(--text-tertiary)", letterSpacing: "0.06em" }}>
+          <span style={{ fontSize: 11, textTransform: "uppercase", color: "var(--text-tertiary)", letterSpacing: "0.06em" }}>
             B-roll tray
           </span>
           {brollAssets.length === 0 && (
-            <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
               No b-roll clips on this project.
             </span>
           )}
@@ -1054,7 +1054,7 @@ export function VideoEditor({
                   border: "none",
                   borderRadius: 4,
                   padding: "4px 4px 4px 8px",
-                  fontSize: 10,
+                  fontSize: 11,
                   color: failed ? "var(--danger)" : "#e3c590",
                   maxWidth: 160,
                   cursor: generating ? "default" : "pointer",
@@ -1109,7 +1109,7 @@ export function VideoEditor({
               border: "1px dashed var(--hairline-strong)",
               borderRadius: 4,
               padding: "4px 9px",
-              fontSize: 10,
+              fontSize: 11,
               color: "var(--text-secondary)",
               cursor: uploading ? "default" : "pointer",
             }}
@@ -1143,7 +1143,7 @@ export function VideoEditor({
                 border: "1px solid var(--accent)",
                 borderRadius: 4,
                 padding: "4px 9px",
-                fontSize: 10,
+                fontSize: 11,
                 color: "var(--accent-ink)",
                 cursor: busy ? "default" : "pointer",
               }}
@@ -1170,7 +1170,7 @@ export function VideoEditor({
             boxShadow: "var(--shadow-1)",
           }}
         >
-          <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)" }}>
             Latest export
           </div>
           <video

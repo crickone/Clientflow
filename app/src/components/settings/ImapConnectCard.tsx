@@ -170,7 +170,7 @@ export function ImapConnectCard({
     <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <Mail size={16} strokeWidth={1.75} />
-        <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>
+        <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
           Connect other email (IMAP/SMTP)
         </strong>
         {active && (
@@ -180,7 +180,7 @@ export function ImapConnectCard({
               display: "inline-flex",
               alignItems: "center",
               gap: 5,
-              fontSize: 12,
+              fontSize: 13,
               color: "#16a34a",
             }}
           >
@@ -191,7 +191,7 @@ export function ImapConnectCard({
 
       {connection ? (
         <>
-          <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+          <div style={{ fontSize: 15, color: "var(--text-secondary)" }}>
             Connected as <strong style={{ color: "var(--text-primary)" }}>{connection.email}</strong>.{" "}
             {sendsAs ? (
               <>
@@ -217,7 +217,7 @@ export function ImapConnectCard({
           }}
           style={{ display: "flex", flexDirection: "column", gap: 14 }}
         >
-          <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
+          <div style={{ fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
             Send from your own mailbox — Microsoft 365, cPanel/Hostinger, or any
             other IMAP/SMTP provider. Emails go out over SMTP and replies sync
             back into AdonisAgent.
@@ -263,7 +263,7 @@ export function ImapConnectCard({
               border: "none",
               padding: 0,
               color: "var(--text-tertiary)",
-              fontSize: 12,
+              fontSize: 13,
               cursor: "pointer",
             }}
           >
@@ -392,7 +392,7 @@ function DeliverabilityNote() {
           display: "flex",
           alignItems: "center",
           gap: 6,
-          fontSize: 12.5,
+          fontSize: 13.5,
           fontWeight: 600,
           color: "var(--text-primary)",
         }}
@@ -400,7 +400,7 @@ function DeliverabilityNote() {
         <ShieldCheck size={14} strokeWidth={1.75} />
         Deliverability — set this up so email doesn&apos;t land in spam
       </div>
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
+      <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.55 }}>
         A shared mailbox reaches the inbox reliably only when the domain is authenticated. In your
         hosting&apos;s <strong>cPanel → Email Deliverability</strong>, get <strong>SPF</strong>,{" "}
         <strong>DKIM</strong> and <strong>DMARC</strong> all showing green — most hosts have a one-click{" "}
@@ -431,7 +431,7 @@ function CheckboxField({
         display: "flex",
         alignItems: "center",
         gap: 8,
-        fontSize: 13,
+        fontSize: 14,
         color: "var(--text-secondary)",
         paddingBottom: 10,
         cursor: disabled ? "default" : "pointer",
@@ -453,7 +453,7 @@ function SectionLabel({ children, style }: { children: React.ReactNode; style?: 
   return (
     <div
       style={{
-        fontSize: 11,
+        fontSize: 12,
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         color: "var(--text-tertiary)",
@@ -468,7 +468,7 @@ function SectionLabel({ children, style }: { children: React.ReactNode; style?: 
 
 function Hint({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ color: "var(--text-tertiary)", fontSize: 12, lineHeight: 1.5 }}>{children}</div>
+    <div style={{ color: "var(--text-tertiary)", fontSize: 13, lineHeight: 1.5 }}>{children}</div>
   );
 }
 
@@ -484,7 +484,7 @@ function Banner({ tone, children }: { tone: "ok" | "warn"; children: React.React
         border: `1px solid ${c.border}`,
         borderRadius: "var(--radius)",
         padding: "10px 12px",
-        fontSize: 13,
+        fontSize: 14,
         lineHeight: 1.5,
         color: "var(--text-secondary)",
       }}

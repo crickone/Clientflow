@@ -34,7 +34,7 @@ export function FoodsView({ foods }: { foods: FoodRow[] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13.5, color: "var(--text-tertiary)" }}>
           {foods.length} food{foods.length === 1 ? "" : "s"}
         </span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
@@ -76,10 +76,10 @@ export function FoodsView({ foods }: { foods: FoodRow[] }) {
                     }}
                     style={{ textAlign: "left", background: "transparent", border: "none", cursor: "pointer", padding: 0, minWidth: 0 }}
                   >
-                    <div style={{ fontSize: 14, color: "var(--text-primary)", fontWeight: 500 }}>{f.name}</div>
-                    {f.category && <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{f.category}</div>}
+                    <div style={{ fontSize: 15, color: "var(--text-primary)", fontWeight: 500 }}>{f.name}</div>
+                    {f.category && <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>{f.category}</div>}
                   </button>
-                  <div style={{ fontSize: 12.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
+                  <div style={{ fontSize: 13.5, color: "var(--text-secondary)", fontFamily: "var(--font-mono), monospace" }}>
                     {round(f.servingSize)} {f.servingUnit}
                   </div>
                   <Cell v={f.protein} suffix="g" />
@@ -203,7 +203,7 @@ function FoodSheet({
               <Input id="f-unit" value={servingUnit} onChange={(e) => setServingUnit(e.target.value)} placeholder="Unit" />
             </div>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>Macros are per one serving above.</div>
+          <div style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>Macros are per one serving above.</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <NumField label="Protein (g)" value={protein} onChange={setProtein} />
             <NumField label="Carbs (g)" value={carbs} onChange={setCarbs} />
@@ -245,7 +245,7 @@ function NumField({ label, value, onChange }: { label: string; value: number; on
 
 function Cell({ v, suffix }: { v: number; suffix: string }) {
   return (
-    <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 12.5, color: "var(--text-secondary)" }}>
+    <div style={{ textAlign: "right", fontFamily: "var(--font-mono), monospace", fontSize: 13.5, color: "var(--text-secondary)" }}>
       {round(v)}
       {suffix}
     </div>
@@ -262,11 +262,11 @@ const row: React.CSSProperties = {
   padding: "11px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",

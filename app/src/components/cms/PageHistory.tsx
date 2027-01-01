@@ -86,14 +86,14 @@ export function PageHistory({
           display: "flex",
           alignItems: "center",
           gap: 8,
-          fontSize: 15,
+          fontSize: 16,
           margin: "0 0 4px",
         }}
       >
         <History size={16} strokeWidth={1.8} />
         Version history
       </h2>
-      <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-secondary)" }}>
+      <p style={{ margin: "0 0 14px", fontSize: 14, color: "var(--text-secondary)" }}>
         Every published version of this page is kept. Restoring saves the current one first, so
         nothing is lost either way.
       </p>
@@ -104,7 +104,7 @@ export function PageHistory({
             border: "1px dashed var(--hairline)",
             borderRadius: 10,
             padding: "22px 18px",
-            fontSize: 13,
+            fontSize: 14,
             color: "var(--text-tertiary)",
           }}
         >
@@ -127,13 +127,13 @@ export function PageHistory({
               }}
             >
               <div style={{ flex: 1, minWidth: 220 }}>
-                <div style={{ fontSize: 13.5, color: "var(--text-primary)" }}>
+                <div style={{ fontSize: 14.5, color: "var(--text-primary)" }}>
                   {SOURCE_LABEL[e.source] ?? e.source}
                   {e.by && <span style={{ color: "var(--text-secondary)" }}> · {e.by}</span>}
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: 13,
                     color: "var(--text-tertiary)",
                     fontVariantNumeric: "tabular-nums",
                     marginTop: 2,
@@ -150,7 +150,7 @@ export function PageHistory({
                   <span style={{ opacity: 0.7 }}> · {(e.chars / 1024).toFixed(0)} KB</span>
                 </div>
                 {e.note && (
-                  <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 3 }}>{e.note}</div>
+                  <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 3 }}>{e.note}</div>
                 )}
               </div>
               <Button

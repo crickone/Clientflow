@@ -43,17 +43,17 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
       <div>
         <div
           style={{
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontWeight: 500,
             color: "var(--text-tertiary)",
           }}
         >
           Payment routing
         </div>
-        <h2 style={{ margin: "4px 0 4px", fontSize: 17, fontWeight: 600, color: "var(--text-primary)" }}>
+        <h2 style={{ margin: "4px 0 4px", fontSize: 18, fontWeight: 600, color: "var(--text-primary)" }}>
           Choose how your clients pay
         </h2>
-        <p style={{ margin: 0, fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+        <p style={{ margin: 0, fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.5 }}>
           Recurring memberships run on one billing rail at a time so members can never be double-billed. Stripe handles instant card and Apple Pay checkouts for campaign offers and gift vouchers whenever connected.
         </p>
       </div>
@@ -78,12 +78,12 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+            <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
               Recurring memberships
             </span>
             <span
               style={{
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 500,
                 color: "var(--text-tertiary)",
               }}
@@ -126,7 +126,7 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
                 borderRadius: "var(--radius)",
                 background: "rgba(245, 158, 11, 0.1)",
                 border: "1px solid rgba(245, 158, 11, 0.3)",
-                fontSize: 12,
+                fontSize: 13,
                 color: "var(--text-secondary)",
                 lineHeight: 1.45,
               }}
@@ -150,12 +150,12 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+            <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
               One-off online checkouts
             </span>
             <span
               style={{
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: 500,
                 color: state.stripeConnected ? "var(--success)" : "var(--text-tertiary)",
               }}
@@ -177,10 +177,10 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
           >
             <CreditCard size={16} style={{ marginTop: 2, color: "var(--text-secondary)", flexShrink: 0 }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                 Stripe (Cards, Apple Pay, Google Pay)
               </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.45 }}>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.45 }}>
                 {state.stripeConnected
                   ? "Powers instant checkouts for campaign offers and online gift vouchers."
                   : "Connect Stripe to take instant card and Apple Pay payments for campaign offers and gift vouchers alongside GoCardless Direct Debit."}
@@ -188,7 +188,7 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
               {!state.stripeConnected && (
                 <Link
                   href="/settings/integrations/stripe"
-                  style={{ fontSize: 12, fontWeight: 600, color: "var(--accent-ink)", marginTop: 4, textDecoration: "none" }}
+                  style={{ fontSize: 13, fontWeight: 600, color: "var(--accent-ink)", marginTop: 4, textDecoration: "none" }}
                 >
                   Connect Stripe &rarr;
                 </Link>
@@ -262,11 +262,11 @@ function RailOption({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <span style={{ color: "var(--text-secondary)", display: "inline-flex" }}>{icon}</span>
-          <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>{title}</span>
+          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{title}</span>
           {recommended && (
             <span
               style={{
-                fontSize: 11.5,
+                fontSize: 12.5,
                 fontWeight: 500,
                 padding: "2px 8px",
                 borderRadius: 999,
@@ -279,15 +279,15 @@ function RailOption({
             </span>
           )}
           {!enabled && (
-            <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>Not connected</span>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>Not connected</span>
           )}
           {liveCount > 0 && (
-            <span style={{ fontSize: 11, color: "var(--text-tertiary)", marginLeft: "auto" }}>
+            <span style={{ fontSize: 12, color: "var(--text-tertiary)", marginLeft: "auto" }}>
               {liveCount} live
             </span>
           )}
         </div>
-        <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 3, lineHeight: 1.4 }}>
+        <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 3, lineHeight: 1.4 }}>
           {subtitle}
         </div>
       </div>

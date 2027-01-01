@@ -136,12 +136,12 @@ export function EmailVoucherDialog({
               borderRadius: "var(--radius)",
               background: "var(--surface-2)",
               border: "1px solid var(--hairline)",
-              fontSize: 13,
+              fontSize: 14,
             }}
           >
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{summaryTitle}</div>
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)", marginTop: 2 }}>
                 {voucher.recipientName
                   ? `For ${voucher.recipientName} · from ${voucher.purchaserName}`
                   : `For ${voucher.purchaserName}`}
@@ -150,7 +150,7 @@ export function EmailVoucherDialog({
             <span
               style={{
                 fontFamily: "var(--font-mono), ui-monospace, monospace",
-                fontSize: 12,
+                fontSize: 13,
                 color: "var(--text-secondary)",
                 padding: "3px 8px",
                 borderRadius: 6,
@@ -164,7 +164,7 @@ export function EmailVoucherDialog({
           </div>
 
           {voucher.emailedTo && voucher.emailedAt && (
-            <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: -6 }}>
+            <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", marginTop: -6 }}>
               Last emailed to <strong style={{ color: "var(--text-secondary)", fontWeight: 500 }}>{voucher.emailedTo}</strong> on{" "}
               {formatDate(new Date(voucher.emailedAt))}
             </div>
@@ -189,7 +189,7 @@ export function EmailVoucherDialog({
                       border: selected ? "1px solid var(--accent-ring)" : "1px solid var(--hairline)",
                       background: selected ? "var(--accent-soft)" : "var(--surface-2)",
                       color: selected ? "var(--accent-ink)" : "var(--text-secondary)",
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: 500,
                       cursor: "pointer",
                       fontFamily: "inherit",
@@ -252,14 +252,14 @@ export function EmailVoucherDialog({
                   >
                     <div
                       style={{
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: 600,
                         color: active ? "var(--accent-ink)" : "var(--text-primary)",
                       }}
                     >
                       {opt.title}
                     </div>
-                    <div style={{ fontSize: 11.5, color: "var(--text-tertiary)", marginTop: 2 }}>
+                    <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>
                       {opt.sub}
                     </div>
                   </button>
@@ -299,7 +299,7 @@ export function EmailVoucherDialog({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 5,
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--text-secondary)",
                 textDecoration: "none",
               }}

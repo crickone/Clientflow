@@ -90,7 +90,7 @@ export const WEBSITE_WIDGETS = {
     },
     render: (d: { data: Record<string, string | number>[]; total: number }) =>
       d.total === 0 ? (
-        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 14 }}>No page views recorded in this period.</div>
+        <div style={{ padding: "16px 0", color: "var(--text-tertiary)", fontSize: 15 }}>No page views recorded in this period.</div>
       ) : (
         <SeriesChart
           data={d.data}

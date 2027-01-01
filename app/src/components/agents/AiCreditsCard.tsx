@@ -32,7 +32,7 @@ export function AiCreditsCard({
         <h3
           style={{
             margin: 0,
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: 600,
             letterSpacing: "0.04em",
             textTransform: "uppercase",
@@ -41,7 +41,7 @@ export function AiCreditsCard({
         >
           AI credits
         </h3>
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
           {eur(Math.round(monthCents))} of {eur(freeTrancheCents)} free allowance used this month
         </span>
       </div>
@@ -62,7 +62,7 @@ export function AiCreditsCard({
         <div>
           <div
             style={{
-              fontSize: 11,
+              fontSize: 12,
               color: "var(--text-tertiary)",
               textTransform: "uppercase",
               letterSpacing: "0.05em",
@@ -71,14 +71,14 @@ export function AiCreditsCard({
           >
             Credit balance
           </div>
-          <div style={{ fontSize: 22, fontWeight: 600, color: balanceCents < 0 ? NEGATIVE : "var(--text-primary)" }}>
+          <div style={{ fontSize: 23, fontWeight: 600, color: balanceCents < 0 ? NEGATIVE : "var(--text-primary)" }}>
             {eur(balanceCents)}
           </div>
         </div>
         <CreditTopupButtons product="ai" returnPath="/agents" />
       </div>
 
-      <p style={{ margin: 0, fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+      <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
         Your first {eur(freeTrancheCents)} of AI usage each month is free. Beyond that, it draws down prepaid credits
         {overTranche && balanceCents <= 0 ? " — top up above to continue immediately (VAT added at checkout)." : " (VAT added at checkout)."}
       </p>
@@ -86,7 +86,7 @@ export function AiCreditsCard({
       {ledger.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 7, borderTop: "1px solid var(--grid)", paddingTop: 14 }}>
           {ledger.map((r) => (
-            <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12.5 }}>
+            <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13.5 }}>
               <span style={{ color: "var(--text-secondary)", textTransform: "capitalize" }}>
                 {r.reason.replace(/_/g, " ")}
               </span>

@@ -68,7 +68,7 @@ export function TherapyDonut({ data, height = 240 }: { data: Slice[]; height?: n
         >
           <strong
             style={{
-              fontSize: 22,
+              fontSize: 23,
               fontWeight: 700,
               color: "var(--text-primary)",
               fontVariantNumeric: "tabular-nums",
@@ -80,7 +80,7 @@ export function TherapyDonut({ data, height = 240 }: { data: Slice[]; height?: n
           <span
             style={{
               fontFamily: "var(--font-mono), monospace",
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               color: "var(--text-tertiary)",
@@ -96,7 +96,7 @@ export function TherapyDonut({ data, height = 240 }: { data: Slice[]; height?: n
         {data.map((slice, i) => {
           const pct = Math.round((slice.sessions / total) * 1000) / 10;
           return (
-            <div key={slice.name} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12.5 }}>
+            <div key={slice.name} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13.5 }}>
               <span
                 style={{
                   width: 9,

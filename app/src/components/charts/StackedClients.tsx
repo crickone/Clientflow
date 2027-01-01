@@ -35,7 +35,7 @@ export function StackedClients({ data }: { data: Bucket[] }) {
   }
   return (
     <div style={{ display: "grid", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 12, color: "var(--text-secondary)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 16, fontSize: 13, color: "var(--text-secondary)" }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 8, height: 8, borderRadius: 2, background: "var(--accent)" }} />
           New
@@ -51,13 +51,13 @@ export function StackedClients({ data }: { data: Bucket[] }) {
             <CartesianGrid vertical={false} stroke="var(--hairline)" />
             <XAxis
               dataKey="month"
-              tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+              tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
               axisLine={false}
               tickLine={false}
               dy={6}
             />
             <YAxis
-              tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+              tick={{ fontSize: 12, fill: "var(--text-tertiary)" }}
               axisLine={false}
               tickLine={false}
               width={40}

@@ -288,7 +288,7 @@ export function CampaignEditor({
                     borderRadius: 8,
                     background: "rgba(245, 158, 11, 0.1)",
                     border: "1px solid rgba(245, 158, 11, 0.3)",
-                    fontSize: 12.5,
+                    fontSize: 13.5,
                     color: "var(--text-secondary)",
                   }}
                 >
@@ -311,7 +311,7 @@ export function CampaignEditor({
                   )}
                 </div>
               ) : (
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                   {sendingDomainVerified === false ? "Sending domain (unverified): " : "Verified sending domain: "}
                   <strong style={{ color: "var(--text-secondary)" }}>{sendingDomain}</strong>
                   {effectiveReplyTo ? (
@@ -329,7 +329,7 @@ export function CampaignEditor({
             <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Sparkles size={14} strokeWidth={1.75} />
-                <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Copy &amp; AI draft</strong>
+                <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Copy &amp; AI draft</strong>
               </div>
               <div>
                 <Label htmlFor="ai-topic" srOnly>What&apos;s this email about?</Label>
@@ -402,7 +402,7 @@ export function CampaignEditor({
                 border: "1px solid rgba(248,113,113,0.3)",
                 borderRadius: "var(--radius)",
                 padding: "10px 12px",
-                fontSize: 13,
+                fontSize: 14,
                 color: "var(--text-secondary)",
               }}
             >
@@ -415,7 +415,7 @@ export function CampaignEditor({
           <Card style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Mail size={16} strokeWidth={1.75} />
-              <strong style={{ fontSize: 14, color: "var(--text-primary)" }}>Audience</strong>
+              <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>Audience</strong>
               {campaign && (
                 <span style={{ marginLeft: "auto" }}>
                   <Badge tone={STATUS_TONE[campaign.status]}>{campaign.status}</Badge>
@@ -424,14 +424,14 @@ export function CampaignEditor({
             </div>
 
             {locked && (
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
                 {campaign!.status === "scheduled"
                   ? "Audience and subject are locked while scheduled, but you can still update the visual design below."
                   : `This campaign is ${campaign!.status} and can no longer be edited.`}
               </div>
             )}
 
-            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, color: "var(--text-secondary)" }}>
               <input
                 type="radio"
                 name="audience"
@@ -441,7 +441,7 @@ export function CampaignEditor({
               />
               All subscribed contacts
             </label>
-            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "var(--text-secondary)" }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, color: "var(--text-secondary)" }}>
               <input
                 type="radio"
                 name="audience"
@@ -468,11 +468,11 @@ export function CampaignEditor({
                   ))}
                 </select>
               ) : (
-                <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>No tags on any contact yet.</div>
+                <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>No tags on any contact yet.</div>
               ))}
 
             {campaign && recipientCount != null && (
-              <div style={{ fontSize: 12, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
+              <div style={{ fontSize: 13, color: "var(--text-tertiary)", borderTop: "1px solid var(--hairline)", paddingTop: 12 }}>
                 {recipientCount.toLocaleString()} recipient{recipientCount === 1 ? "" : "s"} as of last save.
               </div>
             )}
@@ -497,7 +497,7 @@ export function CampaignEditor({
             >
               <Send size={14} /> {sending ? "Sending…" : "Send campaign"}
             </Button>
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)", lineHeight: 1.5 }}>
               {isNew
                 ? "Save this campaign as a draft first, then come back to send it."
                 : locked
@@ -536,7 +536,7 @@ const selectStyle: React.CSSProperties = {
   borderRadius: "var(--radius)",
   padding: "10px 14px",
   color: "var(--text-primary)",
-  fontSize: 14,
+  fontSize: 15,
   outline: "none",
   fontFamily: "inherit",
 };

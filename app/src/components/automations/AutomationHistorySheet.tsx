@@ -145,7 +145,7 @@ export function AutomationHistorySheet({
           {/* Trigger subtitle & message switcher */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
                 {triggerLabel}
                 {activeBucket ? ` · ${activeBucket.label}` : " · All messages"}
               </div>
@@ -164,7 +164,7 @@ export function AutomationHistorySheet({
                   border: "1px solid var(--hairline)",
                   background: "var(--surface-2)",
                   color: "var(--text-secondary)",
-                  fontSize: 12,
+                  fontSize: 13,
                   cursor: loading ? "wait" : "pointer",
                 }}
               >
@@ -259,7 +259,7 @@ export function AutomationHistorySheet({
                 border: "1px solid rgba(248, 113, 113, 0.35)",
                 background: "rgba(248, 113, 113, 0.08)",
                 color: "#fca5a5",
-                fontSize: 13,
+                fontSize: 14,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -277,7 +277,7 @@ export function AutomationHistorySheet({
                 justifyContent: "center",
                 gap: 10,
                 color: "var(--text-tertiary)",
-                fontSize: 13,
+                fontSize: 14,
               }}
             >
               <Loader2 size={16} className="spin" />
@@ -298,12 +298,12 @@ export function AutomationHistorySheet({
               }}
             >
               <History size={22} style={{ color: "var(--text-tertiary)", opacity: 0.7 }} />
-              <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-primary)" }}>
+              <div style={{ fontSize: 15, fontWeight: 500, color: "var(--text-primary)" }}>
                 {query.trim() || statusFilter !== "all"
                   ? "No matching history entries"
                   : "No messages sent yet"}
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", maxWidth: 360, lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13.5, color: "var(--text-tertiary)", maxWidth: 360, lineHeight: 1.5 }}>
                 {query.trim() || statusFilter !== "all"
                   ? "Try clearing the search or switching the status filter."
                   : `Whenever ${activeBucket ? activeBucket.label : "this automation"} sends to a client or lead, every delivery will be logged here.`}
@@ -326,7 +326,7 @@ export function AutomationHistorySheet({
                 <div
                   style={{
                     textAlign: "center",
-                    fontSize: 12,
+                    fontSize: 13,
                     color: "var(--text-tertiary)",
                     padding: "8px 0 4px",
                   }}
@@ -373,7 +373,7 @@ function SummaryTile({
     >
       <span
         style={{
-          fontSize: 10.5,
+          fontSize: 11.5,
           textTransform: "uppercase",
           letterSpacing: "0.06em",
           color: "var(--text-tertiary)",
@@ -382,7 +382,7 @@ function SummaryTile({
       >
         {label}
       </span>
-      <span style={{ fontSize: 20, fontWeight: 600, color: accentColor, lineHeight: 1.2 }}>
+      <span style={{ fontSize: 21, fontWeight: 600, color: accentColor, lineHeight: 1.2 }}>
         {value}
       </span>
     </div>
@@ -434,7 +434,7 @@ function HistoryRowCard({
               <Link
                 href={entry.recipientHref}
                 style={{
-                  fontSize: 13.5,
+                  fontSize: 14.5,
                   fontWeight: 600,
                   color: "var(--text-primary)",
                   textDecoration: "none",
@@ -443,18 +443,18 @@ function HistoryRowCard({
                 {entry.recipientName}
               </Link>
             ) : (
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>
+              <span style={{ fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" }}>
                 {entry.recipientName}
               </span>
             )}
             {entry.recipientContact && entry.recipientContact !== entry.recipientName && (
-              <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+              <span style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
                 {entry.recipientContact}
               </span>
             )}
           </div>
           {entry.meta && (
-            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{entry.meta}</div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{entry.meta}</div>
           )}
         </div>
 
@@ -469,7 +469,7 @@ function HistoryRowCard({
           </Badge>
           <span
             style={{
-              fontSize: 11.5,
+              fontSize: 12.5,
               color: "var(--text-tertiary)",
               fontFamily: "var(--font-mono), monospace",
               whiteSpace: "nowrap",
@@ -482,7 +482,7 @@ function HistoryRowCard({
       </div>
 
       {/* Meta strip: channel + message tag + quick links */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
         <span
           style={{
             display: "inline-flex",
@@ -507,7 +507,7 @@ function HistoryRowCard({
               border: "1px solid var(--hairline)",
               color: "var(--text-tertiary)",
               fontFamily: "var(--font-mono), monospace",
-              fontSize: 10.5,
+              fontSize: 11.5,
             }}
           >
             {entry.messageLabel}
@@ -548,7 +548,7 @@ function HistoryRowCard({
 
       {/* Subject + rendered message body */}
       {entry.subject && (!body || entry.channel === "email") && (
-        <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+        <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
           <span style={{ color: "var(--text-tertiary)" }}>Subject: </span>
           {entry.subject}
         </div>
@@ -561,7 +561,7 @@ function HistoryRowCard({
             borderRadius: "var(--radius)",
             background: "var(--surface-1)",
             border: "1px solid var(--hairline)",
-            fontSize: 13,
+            fontSize: 14,
             lineHeight: 1.55,
             color: "var(--text-secondary)",
             whiteSpace: "pre-wrap",
@@ -580,7 +580,7 @@ function HistoryRowCard({
                 border: "none",
                 padding: 0,
                 color: "var(--accent-ink)",
-                fontSize: 12,
+                fontSize: 13,
                 cursor: "pointer",
               }}
             >
@@ -589,7 +589,7 @@ function HistoryRowCard({
           )}
         </div>
       ) : (
-        <div style={{ fontSize: 12, color: "var(--text-tertiary)", fontStyle: "italic" }}>
+        <div style={{ fontSize: 13, color: "var(--text-tertiary)", fontStyle: "italic" }}>
           Message text was not archived for this older send.
         </div>
       )}
@@ -597,7 +597,7 @@ function HistoryRowCard({
       {entry.error && (
         <div
           style={{
-            fontSize: 12,
+            fontSize: 13,
             color: entry.status === "failed" ? "#f87171" : "var(--text-tertiary)",
             display: "flex",
             alignItems: "center",
@@ -638,7 +638,7 @@ export function TriggerHistoryButton({
           border: "1px solid var(--hairline-strong, var(--hairline))",
           background: "var(--surface-2)",
           color: "var(--text-primary)",
-          fontSize: 13,
+          fontSize: 14,
           fontWeight: 500,
           cursor: "pointer",
         }}
@@ -647,7 +647,7 @@ export function TriggerHistoryButton({
         <span>History</span>
         <span
           style={{
-            fontSize: 11,
+            fontSize: 12,
             fontFamily: "var(--font-mono), monospace",
             padding: "1px 6px",
             borderRadius: 999,
@@ -673,7 +673,7 @@ function pillStyle(active: boolean): React.CSSProperties {
   return {
     padding: "5px 11px",
     borderRadius: 999,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: active ? 600 : 400,
     border: `1px solid ${active ? "var(--text-primary)" : "var(--hairline)"}`,
     background: active ? "var(--surface-3, rgba(255,255,255,0.08))" : "transparent",

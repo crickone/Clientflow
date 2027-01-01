@@ -101,7 +101,7 @@ export function CustomFieldsCard({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <CardLabel>{title}</CardLabel>
         {!editing && (
-          <Button variant="ghost" size="sm" onClick={openEdit} style={{ height: 26, padding: "0 8px", fontSize: 12 }}>
+          <Button variant="ghost" size="sm" onClick={openEdit} style={{ height: 26, padding: "0 8px", fontSize: 13 }}>
             {values.length > 0 ? (
               <>
                 <Pencil size={12} /> Edit
@@ -117,7 +117,7 @@ export function CustomFieldsCard({
 
       {!editing ? (
         values.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--text-tertiary)", lineHeight: 1.45 }}>
             No custom form answers yet. Questions from Facebook lead forms and spreadsheet imports appear here automatically.
           </p>
         ) : (
@@ -126,11 +126,11 @@ export function CustomFieldsCard({
               <dl style={{ margin: 0, display: "grid", gap: 10 }}>
                 {regularValues.map((item) => (
                   <div key={item.fieldId} style={{ display: "grid", gap: 2 }}>
-                    <dt style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 12, color: "var(--text-tertiary)" }}>
+                    <dt style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 13, color: "var(--text-tertiary)" }}>
                       <span>{item.label}</span>
-                      <span style={{ fontSize: 11, opacity: 0.8 }}>{SOURCE_LABEL[item.valueSource]}</span>
+                      <span style={{ fontSize: 12, opacity: 0.8 }}>{SOURCE_LABEL[item.valueSource]}</span>
                     </dt>
-                    <dd style={{ margin: 0, fontSize: 13.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    <dd style={{ margin: 0, fontSize: 14.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                       {item.value}
                     </dd>
                   </div>
@@ -150,16 +150,16 @@ export function CustomFieldsCard({
                   border: "1px solid var(--hairline)",
                 }}
               >
-                <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+                <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                     <ShieldAlert size={13} aria-hidden /> {item.label}
                   </span>
                   <Badge tone="neutral">Staff only</Badge>
                 </span>
-                <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-primary)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                   {item.value}
                 </p>
-                <span style={{ fontSize: 11.5, color: "var(--text-tertiary)" }}>
+                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
                   Hidden from Adonis AI and outbound messages.
                 </span>
               </div>
@@ -170,10 +170,10 @@ export function CustomFieldsCard({
         <div style={{ display: "grid", gap: 10 }}>
           {allFields.map((f) => (
             <label key={f.id} style={{ display: "grid", gap: 4 }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
                 {f.sensitive && <ShieldAlert size={12} aria-hidden />}
                 <span>{f.label}</span>
-                {f.sensitive && <span style={{ fontSize: 11, color: "var(--text-tertiary)" }}>(Staff only)</span>}
+                {f.sensitive && <span style={{ fontSize: 12, color: "var(--text-tertiary)" }}>(Staff only)</span>}
               </span>
               <textarea
                 rows={Math.min(4, Math.max(1, (draft[f.id] ?? "").split("\n").length))}
@@ -187,7 +187,7 @@ export function CustomFieldsCard({
                   background: "var(--surface-1)",
                   color: "var(--text-primary)",
                   padding: "7px 9px",
-                  fontSize: 13,
+                  fontSize: 14,
                   resize: "vertical",
                 }}
               />
@@ -205,7 +205,7 @@ export function CustomFieldsCard({
                 background: "none",
                 border: "none",
                 padding: 0,
-                fontSize: 12.5,
+                fontSize: 13.5,
                 color: "var(--accent)",
                 cursor: "pointer",
                 justifySelf: "start",
@@ -215,7 +215,7 @@ export function CustomFieldsCard({
             </button>
           ) : (
             <div style={{ display: "grid", gap: 8, padding: 10, borderRadius: 8, border: "1px dashed var(--hairline)", background: "var(--surface-2)" }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>New custom field</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>New custom field</div>
               <input
                 type="text"
                 placeholder="Field name (e.g. Referred by)"
@@ -231,7 +231,7 @@ export function CustomFieldsCard({
                   background: "var(--surface-1)",
                   color: "var(--text-primary)",
                   padding: "6px 9px",
-                  fontSize: 13,
+                  fontSize: 14,
                 }}
               />
               <input
@@ -245,10 +245,10 @@ export function CustomFieldsCard({
                   background: "var(--surface-1)",
                   color: "var(--text-primary)",
                   padding: "6px 9px",
-                  fontSize: 13,
+                  fontSize: 14,
                 }}
               />
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-secondary)" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
                 <input
                   type="checkbox"
                   checked={newSensitive}

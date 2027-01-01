@@ -131,7 +131,7 @@ export const selectStyle: React.CSSProperties = {
   border: "1px solid var(--hairline)",
   background: "var(--surface-1)",
   color: "var(--text-primary)",
-  fontSize: 13,
+  fontSize: 14,
 };
 
 const grid2: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 };
@@ -526,7 +526,7 @@ export function AdCampaignBuilder({
             Preview{spec.adSets.length > 1 || set.ads.length > 1 ? ` · ${set.name || `Ad set ${si + 1}`}, ${ad.name || `Ad ${activeAd + 1}`}` : ""}
           </div>
           {pvCount > 1 && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontSize: 13.5, color: "var(--text-secondary)" }}>
               <button type="button" className="adb-budget-btn" style={{ width: 28, height: 28 }} aria-label="Previous version" onClick={() => setPv((pvi + pvCount - 1) % pvCount)}>
                 <ArrowLeft size={13} />
               </button>
@@ -573,7 +573,7 @@ export function AdCampaignBuilder({
           <span className="adb-hint">Most it can spend</span>
           <strong>
             {money(totalDailyBudget(spec), currency)}
-            <span style={{ fontSize: 13, fontWeight: 400, color: "var(--text-tertiary)" }}> a day</span>
+            <span style={{ fontSize: 14, fontWeight: 400, color: "var(--text-tertiary)" }}> a day</span>
           </strong>
         </div>
         {problems.length === 0 ? (
@@ -758,7 +758,7 @@ export function AdCampaignBuilder({
                             <Input id="lf-ty" value={spec.leadForm.thankYouUrl} placeholder="https://yoursite.ie" onChange={(e) => patch({ leadForm: { ...spec.leadForm!, thankYouUrl: e.target.value } })} />
                           </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 13.5, color: "var(--text-secondary)" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 14.5, color: "var(--text-secondary)" }}>
                           <span className="adb-hint">Ask for</span>
                           {(["FULL_NAME", "EMAIL", "PHONE"] as const).map((f) => (
                             <label key={f} style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -837,7 +837,7 @@ export function AdCampaignBuilder({
                   <h3>
                     Budget <small>Meta never spends more than this in a day.</small>
                   </h3>
-                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: "var(--text-secondary)" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5, color: "var(--text-secondary)" }}>
                     <input type="checkbox" checked={sharedBudget} onChange={(e) => toggleSharedBudget(e.target.checked)} />
                     One budget for the whole campaign
                   </label>
@@ -1112,7 +1112,7 @@ export function AdCampaignBuilder({
                 </header>
                 {problems.length > 0 && (
                   <div style={{ display: "grid", gap: 8, padding: 14, borderRadius: "var(--radius)", background: "var(--warning-soft)" }}>
-                    <strong style={{ fontSize: 13.5, color: "var(--text-primary)" }}>Before you can launch</strong>
+                    <strong style={{ fontSize: 14.5, color: "var(--text-primary)" }}>Before you can launch</strong>
                     <ul className="adb-todo">
                       {problems.map((p) => (
                         <li key={p}>{tidyProblem(p)}</li>
@@ -1349,7 +1349,7 @@ function AudienceEditor({
               padding: "4px 8px",
               border: `1px solid ${l.kind === "point" && audience.locations.slice(0, j).filter((x) => x.kind === "point").length === activePin ? "var(--accent)" : "var(--hairline)"}`,
               borderRadius: 999,
-              fontSize: 12.5,
+              fontSize: 13.5,
               color: "var(--text-secondary)",
               cursor: l.kind === "point" ? "pointer" : "default",
             }}
@@ -1364,7 +1364,7 @@ function AudienceEditor({
                   max={80}
                   value={l.radiusKm}
                   onChange={(e) => setLocations(audience.locations.map((x, m) => (m === j && (x.kind === "city" || x.kind === "point") ? { ...x, radiusKm: Number(e.target.value) } : x)))}
-                  style={{ width: 46, background: "transparent", border: "none", color: "var(--text-primary)", fontSize: 12.5 }}
+                  style={{ width: 46, background: "transparent", border: "none", color: "var(--text-primary)", fontSize: 13.5 }}
                 />
                 km
               </>
@@ -1426,7 +1426,7 @@ function AudienceEditor({
                   padding: "8px 10px",
                   borderRadius: 6,
                   cursor: "pointer",
-                  fontSize: 13.5,
+                  fontSize: 14.5,
                   background: j === highlight ? "var(--surface-3)" : "transparent",
                   color: "var(--text-primary)",
                 }}
@@ -1444,7 +1444,7 @@ function AudienceEditor({
         onSelect={setSelectedPin}
         onPick={(lat, lng) => addPin(lat, lng, `Pin ${lat.toFixed(3)}, ${lng.toFixed(3)}`)}
       />
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 13, color: "var(--text-secondary)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 14, color: "var(--text-secondary)" }}>
         <label htmlFor={`radius-${index}`}>{activePin >= 0 ? `Radius around ${pins[activePin].name}` : "Radius"}</label>
         <input id={`radius-${index}`} type="range" min={1} max={80} value={sliderValue} onChange={(e) => setRadius(Number(e.target.value))} style={{ flex: "1 1 160px", maxWidth: 280, accentColor: "var(--accent)" }} />
         <span style={{ minWidth: 48, color: "var(--text-primary)" }}>{sliderValue} km</span>
@@ -1509,7 +1509,7 @@ function AudienceEditor({
           ))}
         </div>
       )}
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)" }}>
         <input type="checkbox" checked={audience.advantageAudience} onChange={(e) => onChange({ advantageAudience: e.target.checked })} />
         Let Meta show it to people beyond these interests when it expects better results (Advantage+ audience)
       </label>
@@ -1535,7 +1535,7 @@ function AudienceEditor({
           </span>
         )}
       </div>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--text-secondary)" }}>
         <input type="checkbox" checked={Boolean(audience.excludeClients)} onChange={(e) => onChange({ excludeClients: e.target.checked, excludedAudienceIds: undefined })} />
         Leave out existing clients (their email and phone go to Meta scrambled, to match and exclude them)
       </label>

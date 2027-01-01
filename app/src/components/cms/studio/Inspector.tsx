@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/Input";
 import type { SelectionPayload } from "@/components/cms/StudioCanvas";
 
 const LABEL: React.CSSProperties = {
-  fontSize: 10,
+  fontSize: 11,
   fontWeight: 600,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
@@ -67,7 +67,7 @@ export function Inspector({
     return (
       <div style={{ padding: 16, display: "grid", gap: 8, alignContent: "start" }}>
         <div style={LABEL}>Inspector</div>
-        <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", lineHeight: 1.6, margin: 0 }}>
+        <p style={{ fontSize: 13.5, color: "var(--text-tertiary)", lineHeight: 1.6, margin: 0 }}>
           Click anything on the page to edit it. Text edits in place; images,
           links and sections get their own controls here.
         </p>
@@ -83,8 +83,8 @@ export function Inspector({
         <div style={LABEL}>Selected</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {kind === "image" ? <ImageIcon size={14} /> : kind === "link" ? <Link2 size={14} /> : <Type size={14} />}
-          <span style={{ fontSize: 14, color: "var(--text-primary)" }}>{label}</span>
-          <code style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{props.tag}</code>
+          <span style={{ fontSize: 15, color: "var(--text-primary)" }}>{label}</span>
+          <code style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{props.tag}</code>
         </div>
       </div>
 
@@ -94,7 +94,7 @@ export function Inspector({
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
             {breadcrumb.map((b, i) => (
               <span key={`${b.label}-${b.depth}`} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                {i > 0 && <span style={{ color: "var(--text-tertiary)", fontSize: 11 }}>/</span>}
+                {i > 0 && <span style={{ color: "var(--text-tertiary)", fontSize: 12 }}>/</span>}
                 <button
                   onClick={() => onSelectAncestor(b.depth)}
                   aria-current={b.depth === 0 ? "location" : undefined}
@@ -104,7 +104,7 @@ export function Inspector({
                     color: b.depth === 0 ? "var(--text-primary)" : "var(--text-secondary)",
                     borderRadius: 5,
                     padding: "3px 6px",
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     cursor: "pointer",
                   }}
                 >
@@ -119,11 +119,11 @@ export function Inspector({
       {kind === "text" && (
         <div style={{ display: "grid", gap: 6 }}>
           <div style={LABEL}>Text</div>
-          <p style={{ fontSize: 12, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.55 }}>
+          <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.55 }}>
             Edit it straight on the page. Select words for bold, italic or a link.
           </p>
           {props.words != null && (
-            <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>{props.words} words</div>
+            <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>{props.words} words</div>
           )}
         </div>
       )}
@@ -142,7 +142,7 @@ export function Inspector({
             }}
             aria-label="Link URL"
           />
-          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, color: "var(--text-secondary)" }}>
             <input
               type="checkbox"
               checked={!!props.newTab}
@@ -198,7 +198,7 @@ export function Inspector({
             {props.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
             {props.hidden ? "Show this section" : "Hide this section"}
           </Button>
-          <p style={{ fontSize: 11.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.55 }}>
+          <p style={{ fontSize: 12.5, color: "var(--text-tertiary)", margin: 0, lineHeight: 1.55 }}>
             {props.hidden
               ? "Hidden on the live page. It stays here, faded, so you can switch it back on."
               : "Hiding keeps the section in the page but stops it rendering for visitors."}

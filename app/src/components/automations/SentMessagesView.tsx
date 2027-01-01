@@ -53,7 +53,7 @@ export function SentMessagesView({ sent }: { sent: SentRow[] }) {
               <div>Sent date</div>
             </div>
             {filtered.length === 0 && (
-              <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 13.5 }}>
+              <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--text-tertiary)", fontSize: 14.5 }}>
                 No messages have been sent via automation yet.
               </div>
             )}
@@ -81,14 +81,14 @@ const row: React.CSSProperties = {
   padding: "12px 16px",
   borderBottom: "1px solid var(--hairline)",
   alignItems: "center",
-  fontSize: 13,
+  fontSize: 14,
 };
 const headRow: React.CSSProperties = {
   background: "var(--surface-1)",
-  fontSize: 10.5,
+  fontSize: 11.5,
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   color: "var(--text-tertiary)",
   fontFamily: "var(--font-mono), monospace",
 };
-const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };
+const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 13.5 };

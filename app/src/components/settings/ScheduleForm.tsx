@@ -76,7 +76,7 @@ export function ScheduleForm({ settings }: Props) {
                 borderBottom: "1px solid var(--hairline)",
               }}
             >
-              <span style={{ color: "var(--text-primary)", fontSize: 14, fontWeight: 500 }}>
+              <span style={{ color: "var(--text-primary)", fontSize: 15, fontWeight: 500 }}>
                 {DAY_LABELS[h.dow]}
               </span>
               <label
@@ -84,7 +84,7 @@ export function ScheduleForm({ settings }: Props) {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 8,
-                  fontSize: 13,
+                  fontSize: 14,
                   color: "var(--text-secondary)",
                 }}
               >
@@ -162,7 +162,7 @@ export function ScheduleForm({ settings }: Props) {
           <p
             style={{
               margin: "10px 0 0",
-              fontSize: 12.5,
+              fontSize: 13.5,
               lineHeight: 1.55,
               color: "var(--text-tertiary)",
             }}

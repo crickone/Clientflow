@@ -99,7 +99,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
                   background: "var(--surface-2)",
                   color: "var(--text-primary)",
                   padding: "6px 10px",
-                  fontSize: 13.5,
+                  fontSize: 14.5,
                   minWidth: 240,
                 }}
               />
@@ -126,7 +126,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
                   background: "none",
                   border: "none",
                   padding: 0,
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: 600,
                   color: "var(--text-primary)",
                   cursor: "pointer",
@@ -144,7 +144,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
               )}
             </div>
           )}
-          <div style={{ fontSize: 12, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 13, color: "var(--text-tertiary)" }}>
             Key: <code>{f.key}</code> · {f.clientCount} client{f.clientCount === 1 ? "" : "s"}, {f.leadCount} lead
             {f.leadCount === 1 ? "" : "s"}
             {total === 0 ? " (unused)" : ""}
@@ -157,7 +157,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              fontSize: 12.5,
+              fontSize: 13.5,
               color: "var(--text-secondary)",
               cursor: "pointer",
             }}
@@ -208,7 +208,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
     <div style={{ display: "grid", gap: 18 }}>
       <Card style={{ padding: 18 }}>
         <form onSubmit={onCreate} style={{ display: "grid", gap: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
             Add a custom field
           </div>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -228,10 +228,10 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
                 background: "var(--surface-2)",
                 color: "var(--text-primary)",
                 padding: "8px 11px",
-                fontSize: 13.5,
+                fontSize: 14.5,
               }}
             />
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "var(--text-secondary)" }}>
               <input
                 type="checkbox"
                 checked={newSensitive}
@@ -247,12 +247,12 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
       </Card>
 
       <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-secondary)" }}>
           Active fields ({active.length})
         </div>
         {active.length === 0 ? (
           <Card style={{ padding: 18 }}>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-tertiary)" }}>
+            <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-tertiary)" }}>
               No custom fields yet. New fields are added automatically whenever a Facebook Lead Ad form includes custom questions or when you import extra columns from a spreadsheet.
             </p>
           </Card>
@@ -263,7 +263,7 @@ export function CustomFieldsSettings({ fields }: { fields: CustomFieldSummary[] 
 
       {archived.length > 0 && (
         <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-tertiary)" }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-tertiary)" }}>
             Archived ({archived.length})
           </div>
           {archived.map(renderRow)}
