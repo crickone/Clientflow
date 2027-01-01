@@ -4866,12 +4866,22 @@ export type GaaTeamSheetSlot = typeof gaaTeamSheetSlots.$inferSelect;
 
 // ── Unified Visual Workflows (Automations v2) ─────────────────────────────────
 
+export const workflowFolders = sqliteTable("workflow_folders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  color: text("color"),
+  position: integer("position").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+
 export const workflows = sqliteTable(
   "workflows",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     slug: text("slug").unique(),
     legacyTriggerKey: text("legacy_trigger_key").unique(),
+    folderId: integer("folder_id").references(() => workflowFolders.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     status: text("status", { enum: ["active", "paused", "draft"] }).notNull().default("draft"),
@@ -4886,6 +4896,7 @@ export const workflows = sqliteTable(
   },
   (t) => ({
     byTriggerStatus: index("idx_workflows_trigger_status").on(t.triggerType, t.status),
+    byFolder: index("idx_workflows_folder").on(t.folderId),
   }),
 );
 
@@ -4949,6 +4960,7 @@ export const workflowStepLogs = sqliteTable(
   }),
 );
 
+export type WorkflowFolderRow = typeof workflowFolders.$inferSelect;
 export type WorkflowRow = typeof workflows.$inferSelect;
 export type WorkflowRunRow = typeof workflowRuns.$inferSelect;
 export type WorkflowStepLogRow = typeof workflowStepLogs.$inferSelect;

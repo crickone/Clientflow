@@ -11,7 +11,7 @@ import {
   type WorkflowTriggerConfig,
   type WorkflowTriggerType,
 } from "@/lib/workflows/model";
-import { createWorkflow, listWorkflows } from "@/lib/workflows/store";
+import { createWorkflow, ensureStarterWorkflowFolders, listWorkflowFolders, listWorkflows } from "@/lib/workflows/store";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +19,10 @@ export async function GET() {
   const denied = await guard("user");
   if (denied) return denied;
   ensureLegacyAutomationsMigrated();
+  ensureStarterWorkflowFolders();
   const workflows = listWorkflows();
-  return NextResponse.json({ ok: true, workflows }, { headers: { "Cache-Control": "no-store" } });
+  const folders = listWorkflowFolders();
+  return NextResponse.json({ ok: true, workflows, folders }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: NextRequest) {
@@ -31,6 +33,7 @@ export async function POST(req: NextRequest) {
   let body: {
     name?: string;
     description?: string;
+    folderId?: number | null;
     triggerType?: WorkflowTriggerType;
     triggerConfig?: WorkflowTriggerConfig;
     steps?: WorkflowStep[];
@@ -57,6 +60,7 @@ export async function POST(req: NextRequest) {
   const workflow = createWorkflow({
     name: typeof body.name === "string" ? body.name : undefined,
     description: typeof body.description === "string" ? body.description : undefined,
+    folderId: typeof body.folderId === "number" ? body.folderId : null,
     triggerType: body.triggerType,
     triggerConfig: body.triggerConfig,
     steps: Array.isArray(body.steps) ? body.steps : undefined,

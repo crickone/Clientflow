@@ -466,10 +466,21 @@ export const WORKFLOW_VARIABLES: WorkflowVariableDef[] = [
   { token: "{{amount}}", label: "Amount paid", group: "event" },
 ];
 
+export interface WorkflowFolder {
+  id: number;
+  name: string;
+  color: string | null;
+  position: number;
+  workflowCount?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface WorkflowDefinition {
   id: number;
   slug: string | null;
   legacyTriggerKey: string | null;
+  folderId: number | null;
   name: string;
   description: string;
   status: WorkflowStatus;

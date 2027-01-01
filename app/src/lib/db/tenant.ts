@@ -4275,10 +4275,20 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_team_sheet_slots_sheet_slot ON gaa_team_sheet_slots(team_sheet_id, slot_number);
 
+    CREATE TABLE IF NOT EXISTS workflow_folders (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      name       TEXT NOT NULL,
+      color      TEXT,
+      position   INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS workflows (
       id                  INTEGER PRIMARY KEY AUTOINCREMENT,
       slug                TEXT UNIQUE,
       legacy_trigger_key  TEXT UNIQUE,
+      folder_id           INTEGER REFERENCES workflow_folders(id) ON DELETE SET NULL,
       name                TEXT NOT NULL,
       description         TEXT NOT NULL DEFAULT '',
       status              TEXT NOT NULL DEFAULT 'draft',
@@ -4363,6 +4373,12 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       [
         ["block_type", "block_type TEXT NOT NULL DEFAULT 'strength'"],
         ["cardio_meta_json", "cardio_meta_json TEXT"],
+      ],
+    ],
+    [
+      "workflows",
+      [
+        ["folder_id", "folder_id INTEGER REFERENCES workflow_folders(id) ON DELETE SET NULL"],
       ],
     ],
     [
@@ -4452,6 +4468,7 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_created_at ON adonis_actions(created_at);
     CREATE INDEX IF NOT EXISTS idx_adonis_actions_executed_at ON adonis_actions(executed_at);
     CREATE INDEX IF NOT EXISTS idx_automation_queue_run_status ON automation_queue(run_id, status);
+    CREATE INDEX IF NOT EXISTS idx_workflows_folder ON workflows(folder_id);
     CREATE INDEX IF NOT EXISTS idx_automation_queue_kind_status_sent ON automation_queue(kind, status, sent_at);
     CREATE INDEX IF NOT EXISTS idx_offer_orders_payment ON offer_orders(payment_id);
     CREATE INDEX IF NOT EXISTS idx_offer_orders_status_paid ON offer_orders(status, paid_at);

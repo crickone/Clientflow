@@ -49,6 +49,7 @@ export function WorkflowBuilderClient({
   const [tab, setTab] = useState<"builder" | "runs" | "settings">("builder");
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
+  const [folderId, setFolderId] = useState<number | null>(initial.folderId);
   const [status, setStatus] = useState<WorkflowStatus>(initial.status);
   const [triggerType, setTriggerType] = useState<WorkflowTriggerType>(initial.triggerType);
   const [triggerConfig, setTriggerConfig] = useState<WorkflowTriggerConfig>(initial.triggerConfig);
@@ -78,6 +79,7 @@ export function WorkflowBuilderClient({
           body: JSON.stringify({
             name,
             description,
+            folderId,
             status: nextStatus,
             triggerType,
             triggerConfig,
@@ -102,7 +104,7 @@ export function WorkflowBuilderClient({
         setSaving(false);
       }
     },
-    [isAdmin, initial.id, name, description, status, triggerType, triggerConfig, steps, settings],
+    [isAdmin, initial.id, name, description, folderId, status, triggerType, triggerConfig, steps, settings],
   );
 
   // Cmd/Ctrl+S shortcut
@@ -301,6 +303,25 @@ export function WorkflowBuilderClient({
           <div className="wf-settings-wrap">
             <div className="wf-card">
               <h3 className="wf-card-title">Details</h3>
+              <div className="wf-field">
+                <label className="wf-label">Folder</label>
+                <select
+                  className="wf-select"
+                  value={folderId != null ? String(folderId) : ""}
+                  disabled={!isAdmin}
+                  onChange={(e) => {
+                    setFolderId(e.target.value ? Number(e.target.value) : null);
+                    setDirty(true);
+                  }}
+                >
+                  <option value="">Unfiled</option>
+                  {(lookups?.folders ?? []).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="wf-field">
                 <label className="wf-label">Description</label>
                 <textarea

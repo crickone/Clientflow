@@ -10,7 +10,19 @@ const requireLocal = createRequire(import.meta.url);
   const { runWithTenant } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { db, schema } = requireLocal("../db") as typeof import("../db");
   const { ensureLegacyAutomationsMigrated } = requireLocal("./migrateLegacy") as typeof import("./migrateLegacy");
-  const { getWorkflowBySlugOrId, isHandledByWorkflow, listWorkflows } = requireLocal("./store") as typeof import("./store");
+  const {
+    createWorkflowFolder,
+    deleteWorkflowFolder,
+    ensureStarterWorkflowFolders,
+    getWorkflowBySlugOrId,
+    getWorkflowStepCounts,
+    isHandledByWorkflow,
+    listWorkflowFolders,
+    listWorkflowRuns,
+    listWorkflows,
+    updateWorkflow,
+    updateWorkflowFolder,
+  } = requireLocal("./store") as typeof import("./store");
 
   const s = h.makeScratchTenant("wf-migrate-legacy-test");
   try {
@@ -81,6 +93,43 @@ const requireLocal = createRequire(import.meta.url);
 
       const all = listWorkflows();
       assert.equal(all.some((w) => w.legacyTriggerKey === "supplement_plan_added"), false, "coming_soon triggers are not migrated");
+
+      // Starter folders organize migrated workflows into 3 clean groups, idempotently
+      ensureStarterWorkflowFolders();
+      ensureStarterWorkflowFolders();
+      const folders1 = listWorkflowFolders();
+      assert.equal(folders1.length, 3, "created 3 starter folders");
+      const newLeadAfter = getWorkflowBySlugOrId("new_lead");
+      assert.ok(newLeadAfter?.folderId != null, "new_lead filed into starter folder");
+
+      // Create, rename, move workflow into custom folder, then delete folder -> workflow stays unfiled
+      const custom = createWorkflowFolder({ name: "Q1 Campaign", color: "#ec4899" });
+      const renamed = updateWorkflowFolder(custom.id, { name: "Spring Promo" });
+      assert.equal(renamed?.name, "Spring Promo");
+      updateWorkflow(newLeadAfter!.id, { folderId: custom.id });
+      assert.equal(getWorkflowBySlugOrId("new_lead")?.folderId, custom.id);
+      assert.equal(deleteWorkflowFolder(custom.id), true);
+      assert.equal(getWorkflowBySlugOrId("new_lead")?.folderId, null, "deleting folder unfiles workflows safely");
+
+      // Historical automation_log sends surface inside listWorkflowRuns + getWorkflowStepCounts
+      db.insert(schema.automationLog)
+        .values({
+          triggerKey: "new_lead",
+          triggerName: "New lead (website or Facebook)",
+          channel: "whatsapp",
+          subject: null,
+          sentTo: "+353871234567",
+          status: "sent",
+          messagePosition: 0,
+          body: "Hi Aoife, info on HBOT!",
+          sentAt: new Date(),
+        })
+        .run();
+      const histRuns = listWorkflowRuns(newLeadAfter!.id);
+      assert.ok(histRuns.length >= 1, "historical sends appear in Runs tab");
+      assert.equal(histRuns[0].logs[0]?.body, "Hi Aoife, info on HBOT!");
+      const stepCnts = getWorkflowStepCounts(newLeadAfter!.id);
+      assert.equal(stepCnts["mig_new_lead_msg_0"]?.ok, 1, "step counts include historical sends");
     });
     console.log("workflows/migrateLegacy: ok");
   } finally {

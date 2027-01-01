@@ -67,8 +67,7 @@
 }
 
 .wf-title-input {
-  min-width: 180px;
-  max-width: 340px;
+  width: clamp(220px, 28vw, 420px);
   height: 32px;
   padding: 0 8px;
   border: 1px solid transparent;
@@ -256,11 +255,178 @@
 
 /* ── Automations List View (/automations) ────────────────────────────────── */
 
+.wf-hub-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.wf-folder-rail {
+  width: 232px;
+  flex-shrink: 0;
+  border-right: 1px solid color-mix(in srgb, var(--hairline) 80%, transparent);
+  background: var(--bg);
+  padding: 14px 10px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wf-folder-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 8px 6px;
+  font: 600 11.5px/1 var(--font-body), sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary);
+}
+
+.wf-folder-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 33px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 13.5px/1.2 var(--font-body), sans-serif;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.wf-folder-item:hover {
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.wf-folder-item[data-active="true"] {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}
+
+.wf-folder-item[data-drag-over="true"] {
+  border-color: #3b82f6;
+  background: color-mix(in srgb, #3b82f6 12%, var(--surface-1));
+  color: var(--text-primary);
+}
+
+.wf-folder-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-folder-count {
+  font: 500 12px/1 var(--font-body), sans-serif;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.wf-folder-actions {
+  display: none;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.wf-folder-item:hover .wf-folder-actions {
+  display: inline-flex;
+}
+
+.wf-folder-item:hover .wf-folder-count[data-hide-on-hover="true"] {
+  display: none;
+}
+
+.wf-folder-create-box {
+  margin: 6px 2px 4px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-color-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-color-dot-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 110ms ease;
+}
+
+.wf-color-dot-btn:hover {
+  transform: scale(1.12);
+}
+
+.wf-color-dot-btn[data-active="true"] {
+  border-color: var(--text-primary);
+}
+
+.wf-folder-select {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 13px/1 var(--font-body), sans-serif;
+  cursor: pointer;
+  max-width: 160px;
+  transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+
+.wf-folder-select:hover,
+.wf-folder-select:focus {
+  outline: none;
+  border-color: var(--hairline);
+  background: var(--bg);
+  color: var(--text-primary);
+}
+
 .wf-list-body {
+  flex: 1;
+  min-width: 0;
   padding: 18px 24px 48px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .wf-hub-layout {
+    flex-direction: column;
+  }
+  .wf-folder-rail {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+    padding: 10px 16px;
+  }
 }
 
 .wf-toolbar {

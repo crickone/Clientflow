@@ -1,21 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw, Square } from "lucide-react";
+import Link from "next/link";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Square } from "lucide-react";
 
 interface StepLog {
-  id: number;
+  id: string;
   stepId: string;
   stepType: string;
   stepLabel: string;
   status: string;
   summary: string;
+  body?: string | null;
   error: string | null;
   executedAt: number;
 }
 
 interface RunItem {
   id: number;
+  runKey: string;
+  source: "workflow" | "legacy_run" | "legacy_log";
   status: "active" | "waiting" | "finished" | "stopped" | "failed";
   contactType: string;
   leadId: number | null;
@@ -56,7 +60,7 @@ export function WorkflowRunsPanel({
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]>("all");
   const [runs, setRuns] = useState<RunItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,14 +77,18 @@ export function WorkflowRunsPanel({
     void load();
   }, [load]);
 
-  async function stopRun(runId: number) {
-    const res = await fetch(`/api/workflows/${workflowId}/runs/${runId}/stop`, { method: "POST" });
+  async function stopRun(run: RunItem) {
+    const res = await fetch(`/api/workflows/${workflowId}/runs/${run.id}/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: run.source }),
+    });
     if (res.ok) void load();
   }
 
   return (
     <div className="wf-panel-scroll">
-      <div style={{ maxWidth: 920, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ maxWidth: 960, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12 }}>
         <div className="wf-toolbar">
           <div className="wf-pills">
             {STATUS_FILTERS.map((s) => (
@@ -95,10 +103,13 @@ export function WorkflowRunsPanel({
               </button>
             ))}
           </div>
-          <button type="button" className="wf-btn wf-btn-sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={13} />
-            Refresh
-          </button>
+          <div className="wf-row" style={{ gap: 10 }}>
+            <span className="wf-hint">{runs.length} shown</span>
+            <button type="button" className="wf-btn wf-btn-sm" onClick={() => void load()} disabled={loading}>
+              <RefreshCw size={13} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         {loading && runs.length === 0 ? (
@@ -114,29 +125,46 @@ export function WorkflowRunsPanel({
           </div>
         ) : (
           runs.map((run) => {
-            const open = Boolean(expanded[run.id]);
+            const key = run.runKey || `${run.source}:${run.id}`;
+            const open = Boolean(expanded[key]);
             const contact = run.contactName || run.contactEmail || run.contactPhone || "External webhook";
+            const profileHref =
+              run.leadId != null ? `/leads/${run.leadId}` : run.clientId != null ? `/clients/${run.clientId}` : null;
             return (
-              <div key={run.id} className="wf-run-card">
+              <div key={key} className="wf-run-card">
                 <div
                   className="wf-run-head"
-                  onClick={() => setExpanded((prev) => ({ ...prev, [run.id]: !prev[run.id] }))}
+                  onClick={() => setExpanded((prev) => ({ ...prev, [key]: !prev[key] }))}
                 >
                   <div className="wf-row" style={{ gap: 10, minWidth: 0 }}>
                     {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 14.5 }}>
-                        {contact}
+                      <div className="wf-row" style={{ gap: 7 }}>
+                        <span style={{ color: "var(--text-primary)", fontWeight: 500, fontSize: 14.5 }}>
+                          {contact}
+                        </span>
+                        {profileHref && (
+                          <Link
+                            href={profileHref}
+                            className="wf-icon-btn"
+                            style={{ width: 22, height: 22 }}
+                            title="Open profile"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <ExternalLink size={12} />
+                          </Link>
+                        )}
                       </div>
                       <div className="wf-hint">
                         Started {fmtTime(run.startedAt)}
+                        {run.contactPhone ? ` · ${run.contactPhone}` : run.contactEmail ? ` · ${run.contactEmail}` : ""}
                         {run.status === "waiting" && run.nextRunAt ? ` · Next step ${fmtTime(run.nextRunAt)}` : ""}
                         {run.stopReason ? ` · ${run.stopReason}` : ""}
                         {run.error ? ` · ${run.error}` : ""}
                       </div>
                     </div>
                   </div>
-                  <div className="wf-row" style={{ gap: 8 }}>
+                  <div className="wf-row" style={{ gap: 8, flexShrink: 0 }}>
                     <span className="wf-hint">{run.logs.length} step{run.logs.length === 1 ? "" : "s"}</span>
                     <span className={statusChipClass(run.status)}>{run.status}</span>
                     {isAdmin && (run.status === "active" || run.status === "waiting") && (
@@ -145,7 +173,7 @@ export function WorkflowRunsPanel({
                         className="wf-btn wf-btn-sm wf-btn-danger"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void stopRun(run.id);
+                          void stopRun(run);
                         }}
                       >
                         <Square size={11} />
@@ -161,12 +189,20 @@ export function WorkflowRunsPanel({
                     ) : (
                       run.logs.map((l) => (
                         <div key={l.id} className="wf-log-row">
-                          <div style={{ minWidth: 0 }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>{l.stepLabel}</div>
                             <div className="wf-hint">
                               {l.summary}
                               {l.error ? ` (${l.error})` : ""}
                             </div>
+                            {l.body && (
+                              <div
+                                className="wf-preview-box"
+                                style={{ marginTop: 6, padding: "8px 10px", fontSize: 13 }}
+                              >
+                                {l.body}
+                              </div>
+                            )}
                           </div>
                           <div className="wf-row" style={{ gap: 8, flexShrink: 0 }}>
                             <span className="wf-hint">{fmtTime(l.executedAt)}</span>

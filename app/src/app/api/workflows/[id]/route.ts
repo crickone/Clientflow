@@ -50,6 +50,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   let body: {
     name?: string;
     description?: string;
+    folderId?: number | null;
     status?: WorkflowStatus;
     triggerType?: WorkflowTriggerType;
     triggerConfig?: WorkflowTriggerConfig;
@@ -79,6 +80,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const workflow = updateWorkflow(existing.id, {
     name: typeof body.name === "string" ? body.name : undefined,
     description: typeof body.description === "string" ? body.description : undefined,
+    folderId: body.folderId !== undefined ? (typeof body.folderId === "number" ? body.folderId : null) : undefined,
     status: body.status === "active" || body.status === "paused" || body.status === "draft" ? body.status : undefined,
     triggerType: body.triggerType,
     triggerConfig: body.triggerConfig,

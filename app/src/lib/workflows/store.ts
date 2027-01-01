@@ -12,6 +12,7 @@ import {
   countSteps,
   defaultSettingsForTrigger,
   type WorkflowDefinition,
+  type WorkflowFolder,
   type WorkflowSettings,
   type WorkflowStatus,
   type WorkflowStep,
@@ -38,6 +39,7 @@ export function rowToWorkflow(row: WorkflowRow): WorkflowDefinition {
     id: row.id,
     slug: row.slug ?? null,
     legacyTriggerKey: row.legacyTriggerKey ?? null,
+    folderId: row.folderId ?? null,
     name: row.name,
     description: row.description ?? "",
     status: (row.status as WorkflowStatus) || "draft",
@@ -79,8 +81,20 @@ export function listWorkflows(): WorkflowListItem[] {
 
   const byId = new Map(runStats.map((r) => [r.workflowId, r]));
 
-  // Also include legacy automation_log counts for migrated workflows so Optimal Health sees historical counts.
-  const legacyCounts = db
+  // Include legacy lead_flow_runs + automation_log counts so list numbers match the Runs tab 1-to-1.
+  const legacyRunStats = db
+    .select({
+      triggerKey: schema.leadFlowRuns.triggerKey,
+      total: sql<number>`count(*)`,
+      active: sql<number>`sum(case when ${schema.leadFlowRuns.status} = 'active' then 1 else 0 end)`,
+      lastStartedAt: sql<number | null>`max(${schema.leadFlowRuns.startedAt})`,
+    })
+    .from(schema.leadFlowRuns)
+    .groupBy(schema.leadFlowRuns.triggerKey)
+    .all();
+  const byLegacyRuns = new Map(legacyRunStats.map((r) => [r.triggerKey, r]));
+
+  const legacyLogStats = db
     .select({
       triggerKey: schema.automationLog.triggerKey,
       cnt: sql<number>`count(*)`,
@@ -89,20 +103,27 @@ export function listWorkflows(): WorkflowListItem[] {
     .from(schema.automationLog)
     .groupBy(schema.automationLog.triggerKey)
     .all();
-  const byLegacy = new Map(legacyCounts.map((r) => [r.triggerKey, r]));
+  const byLegacyLogs = new Map(legacyLogStats.map((r) => [r.triggerKey, r]));
 
   return rows.map((row) => {
     const wf = rowToWorkflow(row);
     const st = byId.get(row.id);
-    const leg = row.legacyTriggerKey ? byLegacy.get(row.legacyTriggerKey) : undefined;
-    const totalRuns = Number(st?.total ?? 0) + (Number(st?.total ?? 0) === 0 ? Number(leg?.cnt ?? 0) : 0);
+    const legRun = row.legacyTriggerKey ? byLegacyRuns.get(row.legacyTriggerKey) : undefined;
+    const legLog = row.legacyTriggerKey ? byLegacyLogs.get(row.legacyTriggerKey) : undefined;
+    const legCount = Math.max(Number(legRun?.total ?? 0), Number(legLog?.cnt ?? 0));
+    const totalRuns = Number(st?.total ?? 0) + legCount;
+    const activeRuns = Number(st?.active ?? 0) + Number(legRun?.active ?? 0);
     const lastRunAt =
-      Math.max(Number(st?.lastRunAt ?? 0), Number(leg?.lastSentAt ?? 0)) || null;
+      Math.max(
+        Number(st?.lastRunAt ?? 0),
+        Number(legRun?.lastStartedAt ?? 0),
+        Number(legLog?.lastSentAt ?? 0),
+      ) || null;
     return {
       ...wf,
       stepCount: countSteps(wf.steps),
       totalRuns,
-      activeRuns: Number(st?.active ?? 0),
+      activeRuns,
       lastRunAt,
     };
   });
@@ -146,6 +167,7 @@ export function isHandledByWorkflow(legacyKey: string): boolean {
 export interface CreateWorkflowInput {
   name?: string;
   description?: string;
+  folderId?: number | null;
   triggerType?: WorkflowTriggerType;
   triggerConfig?: WorkflowTriggerConfig;
   steps?: WorkflowStep[];
@@ -169,6 +191,12 @@ export function createWorkflow(input: CreateWorkflowInput = {}): WorkflowDefinit
   };
   const status: WorkflowStatus = input.status ?? "draft";
 
+  let validFolderId: number | null = null;
+  if (typeof input.folderId === "number") {
+    const exists = db.select({ id: schema.workflowFolders.id }).from(schema.workflowFolders).where(eq(schema.workflowFolders.id, input.folderId)).get();
+    if (exists) validFolderId = exists.id;
+  }
+
   let webhookToken: string | null = null;
   if (triggerType === "webhook.received") {
     const tid = flowTenant()?.id ?? null;
@@ -178,6 +206,7 @@ export function createWorkflow(input: CreateWorkflowInput = {}): WorkflowDefinit
   const inserted = db
     .insert(schema.workflows)
     .values({
+      folderId: validFolderId,
       name,
       description,
       status,
@@ -199,6 +228,7 @@ export function createWorkflow(input: CreateWorkflowInput = {}): WorkflowDefinit
 export interface UpdateWorkflowInput {
   name?: string;
   description?: string;
+  folderId?: number | null;
   status?: WorkflowStatus;
   triggerType?: WorkflowTriggerType;
   triggerConfig?: WorkflowTriggerConfig;
@@ -217,6 +247,16 @@ export function updateWorkflow(id: number, patch: UpdateWorkflowInput): Workflow
     ...(patch.settings ?? {}),
   };
 
+  let nextFolderId = existing.folderId;
+  if (patch.folderId !== undefined) {
+    if (patch.folderId == null) {
+      nextFolderId = null;
+    } else {
+      const exists = db.select({ id: schema.workflowFolders.id }).from(schema.workflowFolders).where(eq(schema.workflowFolders.id, patch.folderId)).get();
+      nextFolderId = exists ? exists.id : null;
+    }
+  }
+
   let webhookToken = existing.webhookToken;
   if (nextTriggerType === "webhook.received" && (!webhookToken || patch.regenerateWebhookToken)) {
     const tid = flowTenant()?.id ?? null;
@@ -226,6 +266,7 @@ export function updateWorkflow(id: number, patch: UpdateWorkflowInput): Workflow
   const updated = db
     .update(schema.workflows)
     .set({
+      folderId: nextFolderId,
       name: patch.name !== undefined ? patch.name.trim().slice(0, 140) || existing.name : existing.name,
       description: patch.description !== undefined ? patch.description.trim().slice(0, 500) : existing.description,
       status: patch.status ?? existing.status,
@@ -254,6 +295,7 @@ export function duplicateWorkflow(id: number): WorkflowDefinition | null {
   return createWorkflow({
     name: `${src.name} (copy)`,
     description: src.description,
+    folderId: src.folderId,
     triggerType: src.triggerType,
     triggerConfig: { ...src.triggerConfig },
     steps: src.steps.map(cloneStepWithFreshIds),
@@ -263,7 +305,147 @@ export function duplicateWorkflow(id: number): WorkflowDefinition | null {
   });
 }
 
+// ── Folders CRUD ─────────────────────────────────────────────────────────────
+
+export function listWorkflowFolders(): WorkflowFolder[] {
+  const rows = db
+    .select()
+    .from(schema.workflowFolders)
+    .orderBy(asc(schema.workflowFolders.position), asc(schema.workflowFolders.name))
+    .all();
+
+  const counts = db
+    .select({
+      folderId: schema.workflows.folderId,
+      cnt: sql<number>`count(*)`,
+    })
+    .from(schema.workflows)
+    .groupBy(schema.workflows.folderId)
+    .all();
+  const byId = new Map(counts.filter((c) => c.folderId != null).map((c) => [c.folderId!, Number(c.cnt ?? 0)]));
+
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    color: r.color ?? null,
+    position: r.position,
+    workflowCount: byId.get(r.id) ?? 0,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  }));
+}
+
+export function createWorkflowFolder(input: { name: string; color?: string | null }): WorkflowFolder {
+  const now = Date.now();
+  const maxPos = db
+    .select({ m: sql<number | null>`max(${schema.workflowFolders.position})` })
+    .from(schema.workflowFolders)
+    .get()?.m;
+  const row = db
+    .insert(schema.workflowFolders)
+    .values({
+      name: input.name.trim().slice(0, 80) || "Untitled folder",
+      color: input.color?.trim() || null,
+      position: (maxPos ?? -1) + 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning()
+    .get();
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color ?? null,
+    position: row.position,
+    workflowCount: 0,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export function updateWorkflowFolder(id: number, patch: { name?: string; color?: string | null; position?: number }): WorkflowFolder | null {
+  const existing = db.select().from(schema.workflowFolders).where(eq(schema.workflowFolders.id, id)).get();
+  if (!existing) return null;
+  const updated = db
+    .update(schema.workflowFolders)
+    .set({
+      name: patch.name !== undefined ? patch.name.trim().slice(0, 80) || existing.name : existing.name,
+      color: patch.color !== undefined ? (patch.color?.trim() || null) : existing.color,
+      position: patch.position !== undefined ? patch.position : existing.position,
+      updatedAt: Date.now(),
+    })
+    .where(eq(schema.workflowFolders.id, id))
+    .returning()
+    .get();
+  if (!updated) return null;
+  const cnt = db
+    .select({ cnt: sql<number>`count(*)` })
+    .from(schema.workflows)
+    .where(eq(schema.workflows.folderId, updated.id))
+    .get()?.cnt;
+  return {
+    id: updated.id,
+    name: updated.name,
+    color: updated.color ?? null,
+    position: updated.position,
+    workflowCount: Number(cnt ?? 0),
+    createdAt: updated.createdAt,
+    updatedAt: updated.updatedAt,
+  };
+}
+
+export function deleteWorkflowFolder(id: number): boolean {
+  db.update(schema.workflows).set({ folderId: null }).where(eq(schema.workflows.folderId, id)).run();
+  const res = db.delete(schema.workflowFolders).where(eq(schema.workflowFolders.id, id)).run();
+  return res.changes > 0;
+}
+
+/**
+ * One-time starter grouping: when a tenant has migrated legacy automations and
+ * zero folders yet, organises them into 3 tidy folders (Lead follow-ups,
+ * Appointments, Clients & coaching) so the hub starts clean. Never runs again
+ * once any folder exists or if workflows are already filed.
+ */
+export function ensureStarterWorkflowFolders(): void {
+  const existingFolder = db.select({ id: schema.workflowFolders.id }).from(schema.workflowFolders).limit(1).get();
+  if (existingFolder) return;
+
+  const unfiledLegacy = db
+    .select({ id: schema.workflows.id, triggerType: schema.workflows.triggerType, legacyTriggerKey: schema.workflows.legacyTriggerKey })
+    .from(schema.workflows)
+    .all()
+    .filter((w) => w.legacyTriggerKey != null);
+  if (unfiledLegacy.length === 0) return;
+
+  const now = Date.now();
+  db.transaction((tx) => {
+    const fLeads = tx
+      .insert(schema.workflowFolders)
+      .values({ name: "Lead follow-ups", color: "#3b82f6", position: 0, createdAt: now, updatedAt: now })
+      .returning({ id: schema.workflowFolders.id })
+      .get().id;
+    const fAppts = tx
+      .insert(schema.workflowFolders)
+      .values({ name: "Appointments", color: "#22c55e", position: 1, createdAt: now, updatedAt: now })
+      .returning({ id: schema.workflowFolders.id })
+      .get().id;
+    const fClients = tx
+      .insert(schema.workflowFolders)
+      .values({ name: "Clients & coaching", color: "#a855f7", position: 2, createdAt: now, updatedAt: now })
+      .returning({ id: schema.workflowFolders.id })
+      .get().id;
+
+    for (const w of unfiledLegacy) {
+      let folderId = fLeads;
+      if (w.triggerType.startsWith("appointment.")) folderId = fAppts;
+      else if (w.triggerType.startsWith("client.")) folderId = fClients;
+      tx.update(schema.workflows).set({ folderId }).where(eq(schema.workflows.id, w.id)).run();
+    }
+  });
+}
+
 export function getWorkflowStepCounts(workflowId: number): Record<string, { ok: number; waiting: number; failed: number; total: number }> {
+  const wf = getWorkflowById(workflowId);
   const rows = db
     .select({
       stepId: schema.workflowStepLogs.stepId,
@@ -285,14 +467,73 @@ export function getWorkflowStepCounts(workflowId: number): Record<string, { ok: 
     entry.total += c;
     out[r.stepId] = entry;
   }
+
+  // Merge historical automation_log counts onto migrated step cards (mig_<key>_msg_<pos>)
+  if (wf?.legacyTriggerKey) {
+    const legRows = db
+      .select({
+        pos: schema.automationLog.messagePosition,
+        status: schema.automationLog.status,
+        cnt: sql<number>`count(*)`,
+      })
+      .from(schema.automationLog)
+      .where(eq(schema.automationLog.triggerKey, wf.legacyTriggerKey))
+      .groupBy(schema.automationLog.messagePosition, schema.automationLog.status)
+      .all();
+
+    for (const r of legRows) {
+      if (r.pos == null) continue;
+      const stepId = `mig_${wf.legacyTriggerKey}_msg_${r.pos}`;
+      const entry = out[stepId] ?? { ok: 0, waiting: 0, failed: 0, total: 0 };
+      const c = Number(r.cnt ?? 0);
+      if (r.status === "sent") entry.ok += c;
+      else if (r.status === "failed") entry.failed += c;
+      entry.total += c;
+      out[stepId] = entry;
+    }
+  }
+
   return out;
 }
 
-export interface WorkflowRunWithLogs extends WorkflowRunRow {
-  logs: WorkflowStepLogRow[];
+export interface UnifiedWorkflowStepLog {
+  id: string;
+  stepId: string;
+  stepType: string;
+  stepLabel: string;
+  status: string;
+  summary: string;
+  body?: string | null;
+  error: string | null;
+  executedAt: number;
 }
 
-export function listWorkflowRuns(workflowId: number, status?: string, limit = 60): WorkflowRunWithLogs[] {
+export interface WorkflowRunWithLogs {
+  id: number;
+  runKey: string;
+  source: "workflow" | "legacy_run" | "legacy_log";
+  workflowId: number;
+  status: "active" | "waiting" | "finished" | "stopped" | "failed";
+  contactType: "lead" | "client" | "external";
+  leadId: number | null;
+  clientId: number | null;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  triggerEvent: string;
+  currentStepId: string | null;
+  nextRunAt: number | null;
+  stopReason: string | null;
+  error: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  logs: UnifiedWorkflowStepLog[];
+}
+
+export function listWorkflowRuns(workflowId: number, status?: string, limit = 100): WorkflowRunWithLogs[] {
+  const wf = getWorkflowById(workflowId);
+  if (!wf) return [];
+
   const cond =
     status && status !== "all"
       ? and(eq(schema.workflowRuns.workflowId, workflowId), eq(schema.workflowRuns.status, status as WorkflowRunRow["status"]))
@@ -306,26 +547,298 @@ export function listWorkflowRuns(workflowId: number, status?: string, limit = 60
     .limit(limit)
     .all();
 
-  if (runs.length === 0) return [];
-  const runIds = runs.map((r) => r.id);
-  const allLogs = db
-    .select()
-    .from(schema.workflowStepLogs)
-    .where(inArray(schema.workflowStepLogs.runId, runIds))
-    .orderBy(asc(schema.workflowStepLogs.executedAt), asc(schema.workflowStepLogs.id))
-    .all();
-
   const byRun = new Map<number, WorkflowStepLogRow[]>();
-  for (const l of allLogs) {
-    const arr = byRun.get(l.runId) ?? [];
-    arr.push(l);
-    byRun.set(l.runId, arr);
+  if (runs.length > 0) {
+    const runIds = runs.map((r) => r.id);
+    const allLogs = db
+      .select()
+      .from(schema.workflowStepLogs)
+      .where(inArray(schema.workflowStepLogs.runId, runIds))
+      .orderBy(asc(schema.workflowStepLogs.executedAt), asc(schema.workflowStepLogs.id))
+      .all();
+
+    for (const l of allLogs) {
+      const arr = byRun.get(l.runId) ?? [];
+      arr.push(l);
+      byRun.set(l.runId, arr);
+    }
   }
 
-  return runs.map((r) => ({ ...r, logs: byRun.get(r.id) ?? [] }));
+  const unified: WorkflowRunWithLogs[] = runs.map((r) => ({
+    id: r.id,
+    runKey: `wf:${r.id}`,
+    source: "workflow",
+    workflowId: r.workflowId,
+    status: r.status,
+    contactType: r.contactType,
+    leadId: r.leadId ?? null,
+    clientId: r.clientId ?? null,
+    contactName: r.contactName ?? null,
+    contactEmail: r.contactEmail ?? null,
+    contactPhone: r.contactPhone ?? null,
+    triggerEvent: r.triggerEvent,
+    currentStepId: r.currentStepId ?? null,
+    nextRunAt: r.nextRunAt ?? null,
+    stopReason: r.stopReason ?? null,
+    error: r.error ?? null,
+    startedAt: r.startedAt,
+    endedAt: r.endedAt ?? null,
+    logs: (byRun.get(r.id) ?? []).map((l) => ({
+      id: `wflog:${l.id}`,
+      stepId: l.stepId,
+      stepType: l.stepType,
+      stepLabel: l.stepLabel,
+      status: l.status,
+      summary: l.summary,
+      body: null,
+      error: l.error ?? null,
+      executedAt: l.executedAt,
+    })),
+  }));
+
+  // Also include historical lead_flow_runs + automation_queue + automation_log for migrated triggers
+  if (wf.legacyTriggerKey) {
+    const legKey = wf.legacyTriggerKey;
+
+    const legacyRuns = db
+      .select()
+      .from(schema.leadFlowRuns)
+      .where(eq(schema.leadFlowRuns.triggerKey, legKey))
+      .orderBy(desc(schema.leadFlowRuns.startedAt))
+      .limit(limit)
+      .all();
+
+    const legacyRunLeadIds = Array.from(new Set(legacyRuns.map((r) => r.leadId)));
+    const legLeadMap = new Map<number, { name: string | null; email: string | null; phone: string | null }>();
+    if (legacyRunLeadIds.length > 0) {
+      for (const l of db
+        .select({
+          id: schema.leads.id,
+          firstName: schema.leads.firstName,
+          lastName: schema.leads.lastName,
+          email: schema.leads.email,
+          phone: schema.leads.phone,
+        })
+        .from(schema.leads)
+        .where(inArray(schema.leads.id, legacyRunLeadIds))
+        .all()) {
+        legLeadMap.set(l.id, {
+          name: [l.firstName, l.lastName].filter(Boolean).join(" ").trim() || null,
+          email: l.email ?? null,
+          phone: l.phone ?? null,
+        });
+      }
+    }
+
+    const queueByRunId = new Map<number, (typeof schema.automationQueue.$inferSelect)[]>();
+    if (legacyRuns.length > 0) {
+      const qRows = db
+        .select()
+        .from(schema.automationQueue)
+        .where(inArray(schema.automationQueue.runId, legacyRuns.map((r) => r.id)))
+        .orderBy(asc(schema.automationQueue.dueAt), asc(schema.automationQueue.id))
+        .all();
+      for (const q of qRows) {
+        if (q.runId == null) continue;
+        const arr = queueByRunId.get(q.runId) ?? [];
+        arr.push(q);
+        queueByRunId.set(q.runId, arr);
+      }
+    }
+
+    const coveredLeadIds = new Set<number>();
+    for (const lr of legacyRuns) {
+      coveredLeadIds.add(lr.leadId);
+      const qItems = queueByRunId.get(lr.id) ?? [];
+      const nextQueued = qItems.find((q) => q.status === "queued" || q.status === "held");
+      const mappedStatus: WorkflowRunWithLogs["status"] =
+        lr.status === "active"
+          ? nextQueued
+            ? "waiting"
+            : "active"
+          : lr.status === "stopped"
+            ? "stopped"
+            : "finished";
+
+      if (status && status !== "all") {
+        if (status === "active" && mappedStatus !== "active" && mappedStatus !== "waiting") continue;
+        else if (status !== "active" && mappedStatus !== status) continue;
+      }
+
+      const person = legLeadMap.get(lr.leadId);
+      unified.push({
+        id: lr.id,
+        runKey: `legacy_run:${lr.id}`,
+        source: "legacy_run",
+        workflowId,
+        status: mappedStatus,
+        contactType: "lead",
+        leadId: lr.leadId,
+        clientId: null,
+        contactName: person?.name ?? null,
+        contactEmail: person?.email ?? null,
+        contactPhone: person?.phone ?? null,
+        triggerEvent: wf.triggerType,
+        currentStepId: nextQueued ? (nextQueued.messagePosition != null ? `mig_${legKey}_msg_${nextQueued.messagePosition}` : null) : null,
+        nextRunAt: nextQueued ? nextQueued.dueAt.getTime() : null,
+        stopReason: lr.stopReason ?? null,
+        error: null,
+        startedAt: lr.startedAt.getTime(),
+        endedAt: lr.endedAt ? lr.endedAt.getTime() : null,
+        logs: qItems.map((q) => ({
+          id: `legacy_q:${q.id}`,
+          stepId: q.messagePosition != null ? `mig_${legKey}_msg_${q.messagePosition}` : `q_${q.id}`,
+          stepType: q.kind === "move" ? "move_lead_stage" : q.channel === "whatsapp" ? "send_whatsapp" : "send_email",
+          stepLabel:
+            q.kind === "move"
+              ? "Move lead stage"
+              : q.channel === "whatsapp"
+                ? `WhatsApp${q.step != null ? ` #${q.step + 1}` : ""}`
+                : `Email${q.step != null ? ` #${q.step + 1}` : ""}`,
+          status:
+            q.status === "sent"
+              ? "ok"
+              : q.status === "queued" || q.status === "held"
+                ? "waiting"
+                : q.status === "failed"
+                  ? "failed"
+                  : "cancelled",
+          summary:
+            q.kind === "move"
+              ? q.body
+              : q.status === "queued" || q.status === "held"
+                ? `Scheduled for ${q.dueAt.toLocaleString("en-IE", { dateStyle: "short", timeStyle: "short" })}${q.sendTo ? ` (${q.sendTo})` : ""}`
+                : `${q.channel === "whatsapp" ? "WhatsApp" : "Email"}${q.sendTo ? ` to ${q.sendTo}` : ""}${q.subject ? `: ${q.subject}` : ""}`,
+          body: q.kind === "message" ? q.body : null,
+          error: q.error ?? null,
+          executedAt: (q.sentAt ?? q.dueAt).getTime(),
+        })),
+      });
+    }
+
+    // Also include automation_log rows not already represented in lead_flow_runs (appointments, campaign signups, older sends)
+    const logRows = db
+      .select()
+      .from(schema.automationLog)
+      .where(eq(schema.automationLog.triggerKey, legKey))
+      .orderBy(desc(schema.automationLog.sentAt))
+      .limit(limit * 4)
+      .all();
+
+    // Group automation_log entries per person (leadId, clientId, or sentTo) when not already covered by lead_flow_runs
+    const groupedLogs = new Map<string, (typeof logRows)[number][]>();
+    const missingLeadIds = new Set<number>();
+    const missingClientIds = new Set<number>();
+
+    for (const row of logRows) {
+      if (row.leadId != null && coveredLeadIds.has(row.leadId)) continue;
+      const gKey =
+        row.leadId != null
+          ? `lead:${row.leadId}`
+          : row.clientId != null
+            ? `client:${row.clientId}`
+            : `to:${(row.sentTo ?? "").trim().toLowerCase() || row.id}`;
+      const arr = groupedLogs.get(gKey) ?? [];
+      arr.push(row);
+      groupedLogs.set(gKey, arr);
+      if (row.leadId != null) missingLeadIds.add(row.leadId);
+      if (row.clientId != null) missingClientIds.add(row.clientId);
+    }
+
+    const extraLeads = new Map<number, { name: string | null; email: string | null; phone: string | null }>();
+    if (missingLeadIds.size > 0) {
+      for (const l of db
+        .select({
+          id: schema.leads.id,
+          firstName: schema.leads.firstName,
+          lastName: schema.leads.lastName,
+          email: schema.leads.email,
+          phone: schema.leads.phone,
+        })
+        .from(schema.leads)
+        .where(inArray(schema.leads.id, Array.from(missingLeadIds)))
+        .all()) {
+        extraLeads.set(l.id, {
+          name: [l.firstName, l.lastName].filter(Boolean).join(" ").trim() || null,
+          email: l.email ?? null,
+          phone: l.phone ?? null,
+        });
+      }
+    }
+
+    const extraClients = new Map<number, { name: string | null; email: string | null; phone: string | null }>();
+    if (missingClientIds.size > 0) {
+      for (const c of db
+        .select({
+          id: schema.clients.id,
+          firstName: schema.clients.firstName,
+          lastName: schema.clients.lastName,
+          email: schema.clients.email,
+          phone: schema.clients.phone,
+        })
+        .from(schema.clients)
+        .where(inArray(schema.clients.id, Array.from(missingClientIds)))
+        .all()) {
+        extraClients.set(c.id, {
+          name: [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || null,
+          email: c.email ?? null,
+          phone: c.phone ?? null,
+        });
+      }
+    }
+
+    for (const [gKey, entries] of groupedLogs.entries()) {
+      entries.sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime());
+      const first = entries[0];
+      const last = entries[entries.length - 1];
+      const allFailed = entries.every((e) => e.status === "failed");
+      const mappedStatus: WorkflowRunWithLogs["status"] = allFailed ? "failed" : "finished";
+      if (status && status !== "all" && mappedStatus !== status) continue;
+
+      const leadInfo = first.leadId != null ? extraLeads.get(first.leadId) : undefined;
+      const clientInfo = first.clientId != null ? extraClients.get(first.clientId) : undefined;
+      const contactInfo = leadInfo ?? clientInfo;
+
+      unified.push({
+        id: first.id,
+        runKey: `legacy_log:${gKey}:${first.id}`,
+        source: "legacy_log",
+        workflowId,
+        status: mappedStatus,
+        contactType: first.leadId != null ? "lead" : first.clientId != null ? "client" : "external",
+        leadId: first.leadId ?? null,
+        clientId: first.clientId ?? null,
+        contactName: contactInfo?.name ?? first.sentTo ?? null,
+        contactEmail: contactInfo?.email ?? (first.channel === "email" ? first.sentTo : null),
+        contactPhone: contactInfo?.phone ?? (first.channel === "whatsapp" ? first.sentTo : null),
+        triggerEvent: wf.triggerType,
+        currentStepId: null,
+        nextRunAt: null,
+        stopReason: null,
+        error: allFailed ? (last.error ?? "Delivery failed") : null,
+        startedAt: first.sentAt.getTime(),
+        endedAt: last.sentAt.getTime(),
+        logs: entries.map((e, idx) => ({
+          id: `legacy_log:${e.id}`,
+          stepId: e.messagePosition != null ? `mig_${legKey}_msg_${e.messagePosition}` : `log_${e.id}`,
+          stepType: e.channel === "whatsapp" ? "send_whatsapp" : "send_email",
+          stepLabel: `${e.channel === "whatsapp" ? "WhatsApp" : "Email"} #${(e.messagePosition ?? idx) + 1}`,
+          status: e.status === "sent" ? "ok" : "failed",
+          summary: `${e.channel === "whatsapp" ? "Sent WhatsApp" : "Sent email"}${e.sentTo ? ` to ${e.sentTo}` : ""}${e.subject ? ` · ${e.subject}` : ""}`,
+          body: e.body ?? null,
+          error: e.error ?? null,
+          executedAt: e.sentAt.getTime(),
+        })),
+      });
+    }
+  }
+
+  unified.sort((a, b) => b.startedAt - a.startedAt);
+  return unified.slice(0, limit);
 }
 
 export interface WorkflowBuilderLookups {
+  folders: WorkflowFolder[];
   stages: { ref: string; id: number; name: string; pipelineName: string; role: string | null; systemKey: string | null }[];
   offers: { id: number; title: string }[];
   therapies: { id: number; name: string }[];
@@ -429,5 +942,6 @@ export function getWorkflowBuilderLookups(tenantId: number): WorkflowBuilderLook
     phone: c.phone ?? null,
   }));
 
-  return { stages, offers, therapies, staff, tags, sampleLeads, sampleClients };
+  const folders = listWorkflowFolders();
+  return { folders, stages, offers, therapies, staff, tags, sampleLeads, sampleClients };
 }
