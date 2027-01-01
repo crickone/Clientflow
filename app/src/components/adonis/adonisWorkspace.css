@@ -237,7 +237,7 @@
   align-items: center;
   gap: 5px;
   font: 500 10.5px/1 var(--font-mono), ui-monospace, monospace;
-  color: var(--macro-dot, #34d399);
+  color: var(--macro-dot, #5b95ff);
 }
 
 .adonis-sub-live::before {
@@ -245,7 +245,7 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--macro-dot, #34d399);
+  background: var(--macro-dot, #5b95ff);
   animation: ax-pulse 1.4s infinite;
 }
 
@@ -323,15 +323,15 @@
   align-items: center;
   gap: 5px;
   font: 600 11px/1 var(--font-mono), ui-monospace, monospace;
-  color: var(--macro-dot, #34d399);
+  color: var(--macro-dot, #5b95ff);
 }
 
 .adonis-sub-foot-dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: var(--macro-dot, #34d399);
-  box-shadow: 0 0 6px var(--macro-dot-glow, rgba(52, 211, 153, 0.55));
+  background: var(--macro-dot, #5b95ff);
+  box-shadow: 0 0 6px var(--macro-dot-glow, rgba(91, 149, 255, 0.55));
 }
 
 .adonis-sub-restore {

@@ -9,6 +9,8 @@ import type { CampaignMetrics } from "@/lib/campaigns/panelMetrics";
 import type { CampaignEmailMetrics, CampaignEmailQueueStatus } from "@/lib/campaigns/emailMetrics";
 import { Badge } from "@/components/ui/Badge";
 import { CardLabel, CardValue } from "@/components/ui/Card";
+import { SortHeaderBtn } from "@/components/ui/SortHeaderBtn";
+import type { SortDir } from "@/lib/ui/tableSort";
 
 /**
  * The expandable campaign list body for /marketing/campaigns (this task).
@@ -58,6 +60,86 @@ const COLUMN_COUNT = 7;
 
 function pct(v: number | null): string {
   return v === null ? "—" : `${v.toFixed(1)}%`;
+}
+
+type CampaignSortKey = "name" | "season" | "status" | "assets" | "performance" | "created";
+
+function defaultCampaignDir(key: CampaignSortKey): SortDir {
+  return key === "assets" || key === "performance" || key === "created" ? "desc" : "asc";
+}
+
+function sortCampaignRows(rows: CampaignMetrics[], key: CampaignSortKey | null, dir: SortDir): CampaignMetrics[] {
+  if (!key) return rows;
+  const mult = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    switch (key) {
+      case "name":
+        return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) * mult;
+      case "season":
+        return (a.season || "").localeCompare(b.season || "", undefined, { sensitivity: "base" }) * mult;
+      case "status":
+        return a.status.localeCompare(b.status, undefined, { sensitivity: "base" }) * mult;
+      case "assets": {
+        const ra = a.assets.total > 0 ? a.assets.approved / a.assets.total : -1;
+        const rb = b.assets.total > 0 ? b.assets.approved / b.assets.total : -1;
+        if (ra !== rb) return (ra - rb) * mult;
+        return (a.assets.approved - b.assets.approved) * mult;
+      }
+      case "performance": {
+        if (a.roas === null && b.roas === null) return (a.leads - b.leads) * mult;
+        if (a.roas === null) return 1;
+        if (b.roas === null) return -1;
+        if (a.roas !== b.roas) return (a.roas - b.roas) * mult;
+        return (a.leads - b.leads) * mult;
+      }
+      case "created":
+        return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * mult;
+    }
+  });
+}
+
+export function CampaignTable({ rows }: { rows: CampaignMetrics[] }) {
+  const [sortKey, setSortKey] = React.useState<CampaignSortKey | null>(null);
+  const [sortDir, setSortDir] = React.useState<SortDir>("desc");
+
+  function toggleSort(key: CampaignSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(defaultCampaignDir(key));
+    }
+  }
+
+  const sorted = React.useMemo(() => sortCampaignRows(rows, sortKey, sortDir), [rows, sortKey, sortDir]);
+
+  const cols: Array<{ key: CampaignSortKey; label: string }> = [
+    { key: "name", label: "Name" },
+    { key: "season", label: "Season" },
+    { key: "status", label: "Status" },
+    { key: "assets", label: "Assets" },
+    { key: "performance", label: "Performance" },
+    { key: "created", label: "Created" },
+  ];
+
+  return (
+    <table className="dt" data-sort-managed="true">
+      <thead>
+        <tr>
+          <th style={{ width: 36 }} />
+          {cols.map((c) => {
+            const active = sortKey === c.key;
+            return (
+              <th key={c.key} aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                <SortHeaderBtn label={c.label} active={active} dir={sortDir} onToggle={() => toggleSort(c.key)} />
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <CampaignRows rows={sorted} />
+    </table>
+  );
 }
 
 export function CampaignRows({ rows }: { rows: CampaignMetrics[] }) {

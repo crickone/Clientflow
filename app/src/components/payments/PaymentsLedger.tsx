@@ -8,7 +8,9 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { SortHeaderBtn } from "@/components/ui/SortHeaderBtn";
 import { formatCents, ledgerCsv, ledgerSummary, type ReceiptState } from "@/lib/receipts/model";
+import { parseSortableValue, type SortDir } from "@/lib/ui/tableSort";
 
 export interface LedgerRowView {
   key: string;
@@ -42,8 +44,18 @@ const STATE_TONE: Record<ReceiptState, "neutral" | "warning" | "danger"> = {
 };
 
 type ReceiptFilter = "all" | "with_receipt" | "not_emailed" | "needs_receipt" | "refunded_void";
+type LedgerSortKey = "date" | "client" | "what" | "method" | "amount" | "receipt";
 
 const PAGE_STEP = 100;
+
+function defaultLedgerDir(key: LedgerSortKey): SortDir {
+  return key === "date" || key === "amount" ? "desc" : "asc";
+}
+
+function rowDateMs(dateStr: string): number {
+  const parsed = parseSortableValue(dateStr);
+  return parsed.kind === "date" ? parsed.value : 0;
+}
 
 export function PaymentsLedger({
   rows,
@@ -65,6 +77,17 @@ export function PaymentsLedger({
   const [method, setMethod] = useState<string>("all");
   const [receiptFilter, setReceiptFilter] = useState<ReceiptFilter>("all");
   const [limit, setLimit] = useState<number>(PAGE_STEP);
+  const [sortKey, setSortKey] = useState<LedgerSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  function toggleSort(key: LedgerSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(defaultLedgerDir(key));
+    }
+  }
 
   const years = useMemo(() => {
     const set = new Set<number>([thisYear]);
@@ -97,8 +120,40 @@ export function PaymentsLedger({
     });
   }, [rows, query, year, method, receiptFilter]);
 
+  const sorted = useMemo(() => {
+    if (!sortKey) return filtered;
+    const mult = sortDir === "asc" ? 1 : -1;
+    const copy = [...filtered];
+    copy.sort((a, b) => {
+      switch (sortKey) {
+        case "date": {
+          const d = rowDateMs(a.date) - rowDateMs(b.date);
+          if (d !== 0) return d * mult;
+          return a.date.localeCompare(b.date) * mult;
+        }
+        case "client":
+          return a.clientName.localeCompare(b.clientName, undefined, { sensitivity: "base" }) * mult;
+        case "what":
+          return a.what.localeCompare(b.what, undefined, { sensitivity: "base" }) * mult;
+        case "method":
+          return a.method.localeCompare(b.method, undefined, { sensitivity: "base" }) * mult;
+        case "amount":
+          return (a.amountCents - b.amountCents) * mult;
+        case "receipt": {
+          const ar = a.receipt?.number ?? "";
+          const br = b.receipt?.number ?? "";
+          if (!ar && !br) return 0;
+          if (!ar) return 1;
+          if (!br) return -1;
+          return ar.localeCompare(br, undefined, { numeric: true, sensitivity: "base" }) * mult;
+        }
+      }
+    });
+    return copy;
+  }, [filtered, sortKey, sortDir]);
+
   const summary = useMemo(() => ledgerSummary(filtered), [filtered]);
-  const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
+  const visible = useMemo(() => sorted.slice(0, limit), [sorted, limit]);
   const hasFilters = query.trim().length > 0 || year !== "all" || method !== "all" || receiptFilter !== "all";
 
   function exportCsv() {
@@ -277,15 +332,27 @@ export function PaymentsLedger({
         </div>
       ) : (
         <div className="dt-wrap">
-          <table className="dt">
+          <table className="dt" data-sort-managed="true">
             <thead>
               <tr>
-                <th>Date</th>
-                <th>{memberLabel}</th>
-                <th>For</th>
-                <th>Method</th>
-                <th className="dt-num">Amount</th>
-                <th>Receipt</th>
+                <th aria-sort={sortKey === "date" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label="Date" active={sortKey === "date"} dir={sortDir} onToggle={() => toggleSort("date")} />
+                </th>
+                <th aria-sort={sortKey === "client" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label={memberLabel} active={sortKey === "client"} dir={sortDir} onToggle={() => toggleSort("client")} />
+                </th>
+                <th aria-sort={sortKey === "what" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label="For" active={sortKey === "what"} dir={sortDir} onToggle={() => toggleSort("what")} />
+                </th>
+                <th aria-sort={sortKey === "method" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label="Method" active={sortKey === "method"} dir={sortDir} onToggle={() => toggleSort("method")} />
+                </th>
+                <th className="dt-num" aria-sort={sortKey === "amount" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label="Amount" active={sortKey === "amount"} dir={sortDir} onToggle={() => toggleSort("amount")} />
+                </th>
+                <th aria-sort={sortKey === "receipt" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+                  <SortHeaderBtn label="Receipt" active={sortKey === "receipt"} dir={sortDir} onToggle={() => toggleSort("receipt")} />
+                </th>
               </tr>
             </thead>
             <tbody>

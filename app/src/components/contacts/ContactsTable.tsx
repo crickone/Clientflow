@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { ArrowUpRight, EyeOff, RefreshCw, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SortHeaderBtn } from "@/components/ui/SortHeaderBtn";
+import type { SortDir } from "@/lib/ui/tableSort";
 import { addContactAsLeadAction, hideWhatsAppContactAction, refreshWhatsAppContactsAction } from "@/app/contacts/actions";
 import type { DirectoryTag, Person } from "@/lib/contacts/directoryModel";
 import type { ContactsSyncState } from "@/lib/whatsapp/contactsSync";
@@ -45,10 +47,56 @@ function initials(name: string): string {
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "#";
 }
 
+type ContactSortKey = "name" | "phone" | "email" | "lastAt";
+
 export function ContactsTable({ people, empty }: { people: Person[]; empty: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useState<ContactSortKey | null>(null);
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+
+  function toggleSort(key: ContactSortKey) {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "lastAt" ? "desc" : "asc");
+    }
+  }
+
+  const sortedPeople = useMemo(() => {
+    if (!sortKey) return people;
+    const mult = sortDir === "asc" ? 1 : -1;
+    return [...people].sort((a, b) => {
+      switch (sortKey) {
+        case "name":
+          return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) * mult;
+        case "phone": {
+          const ap = a.phone ?? "";
+          const bp = b.phone ?? "";
+          if (!ap && !bp) return 0;
+          if (!ap) return 1;
+          if (!bp) return -1;
+          return ap.localeCompare(bp, undefined, { numeric: true }) * mult;
+        }
+        case "email": {
+          const ae = a.email ?? "";
+          const be = b.email ?? "";
+          if (!ae && !be) return 0;
+          if (!ae) return 1;
+          if (!be) return -1;
+          return ae.localeCompare(be, undefined, { sensitivity: "base" }) * mult;
+        }
+        case "lastAt": {
+          if (a.lastAt == null && b.lastAt == null) return 0;
+          if (a.lastAt == null) return 1;
+          if (b.lastAt == null) return -1;
+          return (a.lastAt - b.lastAt) * mult;
+        }
+      }
+    });
+  }, [people, sortKey, sortDir]);
 
   if (people.length === 0) {
     return <EmptyState icon={<Users size={32} strokeWidth={1.4} />} title="No contacts" message={empty} />;
@@ -89,13 +137,21 @@ export function ContactsTable({ people, empty }: { people: Person[]; empty: stri
     <div className="ct-wrap">
       <div className="ct-table" role="table" aria-label="Contacts">
         <div className="ct-row ct-head" role="row">
-          <span role="columnheader">Name</span>
-          <span role="columnheader">Phone</span>
-          <span role="columnheader">Email</span>
-          <span role="columnheader">Last message</span>
+          <span role="columnheader" aria-sort={sortKey === "name" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+            <SortHeaderBtn label="Name" active={sortKey === "name"} dir={sortDir} onToggle={() => toggleSort("name")} />
+          </span>
+          <span role="columnheader" aria-sort={sortKey === "phone" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+            <SortHeaderBtn label="Phone" active={sortKey === "phone"} dir={sortDir} onToggle={() => toggleSort("phone")} />
+          </span>
+          <span role="columnheader" aria-sort={sortKey === "email" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+            <SortHeaderBtn label="Email" active={sortKey === "email"} dir={sortDir} onToggle={() => toggleSort("email")} />
+          </span>
+          <span role="columnheader" aria-sort={sortKey === "lastAt" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+            <SortHeaderBtn label="Last message" active={sortKey === "lastAt"} dir={sortDir} onToggle={() => toggleSort("lastAt")} />
+          </span>
           <span role="columnheader" className="ct-sr">Actions</span>
         </div>
-        {people.map((p) => {
+        {sortedPeople.map((p) => {
           const href = openHref(p);
           const add = addSource(p);
           const rowBusy = pending && busy === p.key;

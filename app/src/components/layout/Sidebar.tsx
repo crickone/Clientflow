@@ -441,7 +441,7 @@ export function Sidebar({
               width: 7,
               height: 7,
               borderRadius: "50%",
-              background: "var(--macro-dot, #34d399)",
+              background: "var(--macro-dot, #5b95ff)",
               flexShrink: 0,
             }}
           />

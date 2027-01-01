@@ -10,7 +10,7 @@ import { MarketingPlanTabs } from "@/components/marketing/MarketingPlanTabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { CampaignRows } from "@/components/campaigns/CampaignRows";
+import { CampaignTable } from "@/components/campaigns/CampaignRows";
 import { setCampaignBuildModelAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -144,21 +144,7 @@ export default async function MarketingCampaignsPage() {
         />
       ) : (
         <div className="dt-wrap">
-          <table className="dt">
-            <thead>
-              <tr>
-                {/* Empty header cell for CampaignRows' leading chevron-toggle column. */}
-                <th style={{ width: 36 }} />
-                <th>Name</th>
-                <th>Season</th>
-                <th>Status</th>
-                <th>Assets</th>
-                <th>Performance</th>
-                <th>Created</th>
-              </tr>
-            </thead>
-            <CampaignRows rows={rows} />
-          </table>
+          <CampaignTable rows={rows} />
         </div>
       )}
       </div>

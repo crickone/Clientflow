@@ -29,6 +29,7 @@ import { isBarePath } from "@/lib/barePaths";
 import { CommandK } from "./CommandK";
 import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { UniversalTableSort } from "@/components/layout/UniversalTableSort";
 
 export function AppShell({
   user,
@@ -351,6 +352,7 @@ export function AppShell({
             from the editor while the run continues on the server. Idle (the
             usual case) it holds no timer and makes no requests. */}
         <GenerationWatcher />
+        <UniversalTableSort />
         {activeTenantId && !isAdonisRoute && !copilotOpen && (
           <button
             type="button"

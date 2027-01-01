@@ -171,7 +171,7 @@ function PackageFilterPills({
   const tabQ = tab ? `&tab=${tab}` : "";
   const pills: Array<{ key: PackageUseFilter; label: string }> = [
     { key: "all", label: "All" },
-    { key: "used", label: "Used" },
+    { key: "used", label: "In use" },
     { key: "unused", label: "Unused" },
     { key: "stalled", label: "Stalled" },
   ];
@@ -506,7 +506,7 @@ export default async function MoneyBreakdownPage(props: {
     const filteredPkgs = filterActivePackages(pkgs, pkgFilter, nowMs);
     const sectionTitles: Record<PackageUseFilter, string> = {
       all: "Active packages",
-      used: "Used packages",
+      used: "Packages in use",
       unused: "Unused packages",
       stalled: "Stalled packages",
     };
@@ -517,7 +517,7 @@ export default async function MoneyBreakdownPage(props: {
     };
     const emptyText: Record<PackageUseFilter, string> = {
       all: "No active packages.",
-      used: "No active packages have sessions used yet.",
+      used: "No active packages are in use yet.",
       unused: "Every active package has been started.",
       stalled: "No stalled packages right now.",
     };
@@ -565,7 +565,7 @@ export default async function MoneyBreakdownPage(props: {
                         : p.sessionsUsed >= p.totalSessions && p.totalSessions > 0
                           ? "Complete"
                           : p.sessionsUsed > 0
-                            ? "Used"
+                            ? "In use"
                             : "Unused";
                     const statusTone = expired
                       ? "var(--text-tertiary)"
@@ -573,8 +573,8 @@ export default async function MoneyBreakdownPage(props: {
                         ? "var(--warning, #f59e0b)"
                         : statusLabel === "Complete"
                           ? "var(--success, #22c55e)"
-                          : statusLabel === "Used"
-                            ? "var(--info, #5b95ff)"
+                          : statusLabel === "In use"
+                            ? "var(--accent, #5b95ff)"
                             : "var(--text-secondary)";
                     return (
                       <tr key={p.id}>
@@ -603,16 +603,16 @@ export default async function MoneyBreakdownPage(props: {
                             {statusLabel}
                           </span>
                         </td>
-                        <td className="dt-num dt-nowrap">
+                        <td className="dt-num dt-nowrap" data-sort-value={`${p.sessionsUsed} of ${p.totalSessions} ${pct}%`}>
                           <span className="dt-title">{p.sessionsUsed} of {p.totalSessions}</span>
                           <span className="dt-muted" style={{ marginLeft: 8, fontSize: 12 }}>{pct}%</span>
                         </td>
-                        <td className="dt-nowrap dt-muted">{isoDay(p.purchaseDate)}</td>
-                        <td className={`dt-nowrap${expired ? " dt-muted" : ""}`}>
+                        <td className="dt-nowrap dt-muted" data-sort-value={p.purchaseDate}>{isoDay(p.purchaseDate)}</td>
+                        <td className={`dt-nowrap${expired ? " dt-muted" : ""}`} data-sort-value={p.expiryDate}>
                           {isoDay(p.expiryDate)}
                           {expired ? " (expired)" : ""}
                         </td>
-                        <td className="dt-num dt-nowrap">{tl.formatMajor(expired ? 0 : packageValueLeft(p))}</td>
+                        <td className="dt-num dt-nowrap" data-sort-value={String(expired ? 0 : packageValueLeft(p))}>{tl.formatMajor(expired ? 0 : packageValueLeft(p))}</td>
                       </tr>
                     );
                   })
