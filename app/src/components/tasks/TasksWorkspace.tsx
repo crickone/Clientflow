@@ -44,6 +44,7 @@ import {
   formatCompactUpdated,
   formatShortDueDate,
   isDueOverdue,
+  isTaskClosed,
   PRIORITY_META,
   PROJECT_COLORS,
   shortFirstName,
@@ -65,6 +66,178 @@ import {
   type WorkspaceTask,
 } from "@/lib/tasks/model";
 import "./tasks.css";
+
+/** Macro/Linear status circle icon (Backlog, Not Started, In Progress, In Review, Completed, Canceled, Duplicate). */
+function StatusGlyph({ status, size = 15 }: { status: TaskStatus; size?: number }) {
+  switch (status) {
+    case "backlog":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle
+            cx="8"
+            cy="8"
+            r="5.5"
+            stroke="#9ca3af"
+            strokeOpacity="0.8"
+            strokeWidth="1.4"
+            strokeDasharray="2.3 2.3"
+          />
+        </svg>
+      );
+    case "todo":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="5.5" stroke="#a1a1aa" strokeOpacity="0.85" strokeWidth="1.45" />
+        </svg>
+      );
+    case "in_progress":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="5.5" stroke="#f59e0b" strokeWidth="1.45" />
+          <path d="M8 4 A4 4 0 0 1 8 12 Z" fill="#f59e0b" />
+        </svg>
+      );
+    case "in_review":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="5.5" stroke="#a78bfa" strokeWidth="1.45" />
+          <path d="M8 4 A4 4 0 1 1 4 8 L8 8 Z" fill="#a78bfa" />
+        </svg>
+      );
+    case "done":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="6" fill="#34d399" />
+          <path
+            d="M5.4 8.2 L7.2 10 L10.8 6.2"
+            stroke="#0b0c0e"
+            strokeWidth="1.65"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    case "canceled":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="6" fill="#71717a" fillOpacity="0.32" stroke="#9ca3af" strokeWidth="1.3" />
+          <path
+            d="M5.8 5.8 L10.2 10.2 M10.2 5.8 L5.8 10.2"
+            stroke="#d4d4d8"
+            strokeWidth="1.45"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "duplicate":
+      return (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="6" fill="#71717a" fillOpacity="0.32" stroke="#9ca3af" strokeWidth="1.3" />
+          <path d="M5.3 8 H10.7" stroke="#d4d4d8" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}
+
+/** Macro-exact searchable status dropdown with keyboard shortcuts 0-6. */
+function StatusPickerMenu({
+  value,
+  onSelect,
+  onClose,
+}: {
+  value: TaskStatus;
+  onSelect: (next: TaskStatus) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = React.useState("");
+  const [activeIndex, setActiveIndex] = React.useState(-1);
+  const q = query.trim().toLowerCase();
+  const items = TASK_STATUSES.filter((st) => {
+    if (!q) return true;
+    const meta = STATUS_META[st];
+    return meta.label.toLowerCase().includes(q) || meta.shortcut === q;
+  });
+
+  React.useEffect(() => {
+    setActiveIndex(q ? 0 : -1);
+  }, [q]);
+
+  return (
+    <div className="tk-popover tk-status-menu">
+      <div className="tk-status-search-wrap">
+        <Search size={13} style={{ flexShrink: 0 }} />
+        <input
+          className="tk-status-search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Change status..."
+          autoFocus
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+              return;
+            }
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              if (items.length > 0) setActiveIndex((i) => (i < 0 ? 0 : (i + 1) % items.length));
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              if (items.length > 0) setActiveIndex((i) => (i <= 0 ? items.length - 1 : i - 1));
+              return;
+            }
+            if (!query && /^[0-6]$/.test(e.key)) {
+              const hit = TASK_STATUSES.find((s) => STATUS_META[s].shortcut === e.key);
+              if (hit) {
+                e.preventDefault();
+                onSelect(hit);
+                onClose();
+              }
+              return;
+            }
+            if (e.key === "Enter" && items.length > 0) {
+              e.preventDefault();
+              const pick = items[activeIndex >= 0 && activeIndex < items.length ? activeIndex : 0];
+              onSelect(pick);
+              onClose();
+            }
+          }}
+        />
+      </div>
+      {items.length === 0 ? (
+        <div className="tk-pop-label" style={{ padding: "8px 8px" }}>
+          No matching status
+        </div>
+      ) : (
+        items.map((st, idx) => {
+          const meta = STATUS_META[st];
+          const selected = value === st;
+          const highlighted = idx === activeIndex;
+          return (
+            <button
+              key={st}
+              type="button"
+              className={`tk-pop-item${selected || highlighted ? " is-selected" : ""}`}
+              onMouseEnter={() => setActiveIndex(idx)}
+              onClick={() => {
+                onSelect(st);
+                onClose();
+              }}
+            >
+              <StatusGlyph status={st} size={15} />
+              <span style={{ flex: 1 }}>{meta.label}</span>
+              <span className="tk-kbd">{meta.shortcut}</span>
+              {selected && <Check size={12.5} style={{ color: "#34d399", flexShrink: 0 }} />}
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+}
 
 /** Macro/Linear 3-bar signal strength priority icon. */
 function PriorityGlyph({ priority, size = 14 }: { priority: TaskPriority; size?: number }) {
@@ -166,10 +339,12 @@ type OpenPopover =
   | { kind: "top-new" }
   | { kind: "group" }
   | { kind: "sort" }
+  | { kind: "status"; taskId: number }
   | { kind: "due"; taskId: number }
   | { kind: "project"; taskId: number }
   | { kind: "assignee"; taskId: number }
   | { kind: "priority"; taskId: number }
+  | { kind: "d-status" }
   | { kind: "c-template" }
   | { kind: "c-status" }
   | { kind: "c-priority" }
@@ -506,11 +681,6 @@ export function TasksWorkspace({
       setTasks(prev);
       toast.error("Could not update task.");
     }
-  }
-
-  function toggleTaskDone(t: WorkspaceTask) {
-    const next: TaskStatus = t.status === "done" ? "todo" : "done";
-    patchTask(t.id, { status: next });
   }
 
   async function submitQuickAdd(group: GroupBucket, e: React.FormEvent) {
@@ -878,7 +1048,7 @@ export function TasksWorkspace({
                 <span className="tk-side-item-label">All projects</span>
               </button>
               {projects.map((p) => {
-                const n = tasks.filter((t) => t.projectId === p.id && t.status !== "done").length;
+                const n = tasks.filter((t) => t.projectId === p.id && !isTaskClosed(t.status)).length;
                 return (
                   <button
                     key={p.id}
@@ -1275,7 +1445,7 @@ export function TasksWorkspace({
                   </thead>
                   <tbody>
                     {visibleProjects.map((p) => {
-                      const openCount = tasks.filter((t) => t.projectId === p.id && t.status !== "done").length;
+                      const openCount = tasks.filter((t) => t.projectId === p.id && !isTaskClosed(t.status)).length;
                       const doneCount = tasks.filter((t) => t.projectId === p.id && t.status === "done").length;
                       return (
                         <tr key={p.id}>
@@ -1342,6 +1512,8 @@ export function TasksWorkspace({
                     <div className="tk-col-head-left">
                       {group.priority ? (
                         <PriorityGlyph priority={group.priority} size={14} />
+                      ) : group.status ? (
+                        <StatusGlyph status={group.status} size={14} />
                       ) : group.color ? (
                         <span className="tk-proj-dot" style={{ background: group.color }} />
                       ) : null}
@@ -1382,7 +1554,7 @@ export function TasksWorkspace({
                         >
                           <button
                             type="button"
-                            className={`tk-card-title${task.status === "done" ? " is-done" : ""}`}
+                            className={`tk-card-title${isTaskClosed(task.status) ? " is-done" : ""}`}
                             onClick={() => setOpenTaskId(task.id)}
                           >
                             {task.title}
@@ -1414,14 +1586,30 @@ export function TasksWorkspace({
                           )}
 
                           <div className="tk-card-foot">
-                            <button
-                              type="button"
-                              className={`tk-check-btn${task.status === "done" ? " is-done" : task.status === "in_progress" ? " is-progress" : ""}`}
-                              onClick={() => toggleTaskDone(task)}
-                              aria-label={task.status === "done" ? "Mark incomplete" : "Mark complete"}
-                            >
-                              {task.status === "done" && <Check size={10} strokeWidth={3} />}
-                            </button>
+                            <div className="tk-pop-wrap" data-tk-pop>
+                              <button
+                                type="button"
+                                className={`tk-status-btn${popover?.kind === "status" && popover.taskId === task.id ? " is-open" : ""}`}
+                                onClick={() =>
+                                  setPopover((cur) =>
+                                    cur?.kind === "status" && cur.taskId === task.id
+                                      ? null
+                                      : { kind: "status", taskId: task.id },
+                                  )
+                                }
+                                title={`Status: ${STATUS_META[task.status].label}`}
+                                aria-label={`Change status for ${task.title}`}
+                              >
+                                <StatusGlyph status={task.status} size={15} />
+                              </button>
+                              {popover?.kind === "status" && popover.taskId === task.id && (
+                                <StatusPickerMenu
+                                  value={task.status}
+                                  onSelect={(st) => patchTask(task.id, { status: st })}
+                                  onClose={() => setPopover(null)}
+                                />
+                              )}
+                            </div>
                             {task.assigneeName && (
                               <span className="tk-avatar" title={task.assigneeName}>
                                 {taskInitials(task.assigneeName)}
@@ -1511,6 +1699,8 @@ export function TasksWorkspace({
                           {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                           {group.priority ? (
                             <PriorityGlyph priority={group.priority} size={14} />
+                          ) : group.status ? (
+                            <StatusGlyph status={group.status} size={14} />
                           ) : group.color ? (
                             <span className="tk-proj-dot" style={{ background: group.color }} />
                           ) : null}
@@ -1586,18 +1776,34 @@ export function TasksWorkspace({
                                     )}
                                   </div>
 
-                                  <button
-                                    type="button"
-                                    className={`tk-check-btn${task.status === "done" ? " is-done" : task.status === "in_progress" ? " is-progress" : ""}`}
-                                    onClick={() => toggleTaskDone(task)}
-                                    aria-label={task.status === "done" ? "Mark incomplete" : "Mark complete"}
-                                  >
-                                    {task.status === "done" && <Check size={10} strokeWidth={3} />}
-                                  </button>
+                                  <div className="tk-pop-wrap" data-tk-pop>
+                                    <button
+                                      type="button"
+                                      className={`tk-status-btn${popover?.kind === "status" && popover.taskId === task.id ? " is-open" : ""}`}
+                                      onClick={() =>
+                                        setPopover((cur) =>
+                                          cur?.kind === "status" && cur.taskId === task.id
+                                            ? null
+                                            : { kind: "status", taskId: task.id },
+                                        )
+                                      }
+                                      title={`Status: ${STATUS_META[task.status].label}`}
+                                      aria-label={`Change status for ${task.title}`}
+                                    >
+                                      <StatusGlyph status={task.status} size={15} />
+                                    </button>
+                                    {popover?.kind === "status" && popover.taskId === task.id && (
+                                      <StatusPickerMenu
+                                        value={task.status}
+                                        onSelect={(st) => patchTask(task.id, { status: st })}
+                                        onClose={() => setPopover(null)}
+                                      />
+                                    )}
+                                  </div>
 
                                   <button
                                     type="button"
-                                    className={`tk-row-title-btn${task.status === "done" ? " is-done" : ""}`}
+                                    className={`tk-row-title-btn${isTaskClosed(task.status) ? " is-done" : ""}`}
                                     onClick={() => setOpenTaskId(task.id)}
                                   >
                                     {task.title}
@@ -1888,17 +2094,25 @@ export function TasksWorkspace({
         >
           <aside className="tk-drawer" aria-label="Task details">
             <div className="tk-drawer-head">
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <div className="tk-pop-wrap" data-tk-pop>
                 <button
                   type="button"
-                  className={`tk-check-btn${openTask.status === "done" ? " is-done" : openTask.status === "in_progress" ? " is-progress" : ""}`}
-                  onClick={() => toggleTaskDone(openTask)}
+                  className="tk-composer-chip is-set"
+                  onClick={() =>
+                    setPopover((cur) => (cur?.kind === "d-status" ? null : { kind: "d-status" }))
+                  }
                 >
-                  {openTask.status === "done" && <Check size={10} strokeWidth={3} />}
+                  <StatusGlyph status={openTask.status} size={14} />
+                  <span>{STATUS_META[openTask.status].label}</span>
+                  <ChevronDown size={11} className="tk-cell-chev" />
                 </button>
-                <span style={{ fontSize: 12.5, color: "var(--text-tertiary)" }}>
-                  {STATUS_META[openTask.status].label}
-                </span>
+                {popover?.kind === "d-status" && (
+                  <StatusPickerMenu
+                    value={openTask.status}
+                    onSelect={(st) => patchTask(openTask.id, { status: st })}
+                    onClose={() => setPopover(null)}
+                  />
+                )}
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Button variant="ghost" size="icon" onClick={() => deleteTask(openTask)} aria-label="Delete task">
@@ -2254,45 +2468,16 @@ export function TasksWorkspace({
                     setPopover((cur) => (cur?.kind === "c-status" ? null : { kind: "c-status" }))
                   }
                 >
-                  <span
-                    className={`tk-check-btn${newStatus === "done" ? " is-done" : newStatus === "in_progress" ? " is-progress" : ""}`}
-                    style={{ width: 13, height: 13, pointerEvents: "none" }}
-                    aria-hidden
-                  >
-                    {newStatus === "done" && <Check size={8} strokeWidth={3} />}
-                  </span>
-                  <span>
-                    {newStatus === "todo"
-                      ? "Not Started"
-                      : newStatus === "in_progress"
-                        ? "In Progress"
-                        : "Done"}
-                  </span>
+                  <StatusGlyph status={newStatus} size={14} />
+                  <span>{STATUS_META[newStatus].label}</span>
                   <ChevronDown size={11} className="tk-cell-chev" />
                 </button>
                 {popover?.kind === "c-status" && (
-                  <div className="tk-popover">
-                    {(
-                      [
-                        ["todo", "Not Started"],
-                        ["in_progress", "In Progress"],
-                        ["done", "Done"],
-                      ] as const
-                    ).map(([st, label]) => (
-                      <button
-                        key={st}
-                        type="button"
-                        className={`tk-pop-item${newStatus === st ? " is-selected" : ""}`}
-                        onClick={() => {
-                          setNewStatus(st);
-                          setPopover(null);
-                        }}
-                      >
-                        <span style={{ flex: 1 }}>{label}</span>
-                        {newStatus === st && <Check size={12} />}
-                      </button>
-                    ))}
-                  </div>
+                  <StatusPickerMenu
+                    value={newStatus}
+                    onSelect={(st) => setNewStatus(st)}
+                    onClose={() => setPopover(null)}
+                  />
                 )}
               </div>
 

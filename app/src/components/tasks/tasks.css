@@ -479,7 +479,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px 20px 64px;
+  padding: 4px 20px 140px;
 }
 
 /* ── List View (EXACT Macro grouped layout) ─────────────────────────────── */
@@ -608,6 +608,69 @@
 .tk-prio-btn:hover {
   background: var(--surface-2);
   color: var(--text-primary);
+}
+
+.tk-status-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: background-color 110ms ease;
+}
+
+.tk-status-btn:hover,
+.tk-status-btn.is-open {
+  background: var(--surface-2);
+}
+
+/* Macro searchable Change status... popover */
+.tk-status-menu {
+  width: 218px;
+  padding: 6px;
+}
+
+.tk-status-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--text-tertiary);
+}
+
+.tk-status-search {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: 400 12.5px/1.2 var(--font-body), sans-serif;
+  outline: none;
+}
+
+.tk-status-search::placeholder {
+  color: var(--text-tertiary);
+}
+
+.tk-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-tertiary);
+  font: 500 10.5px/1 var(--font-mono), ui-monospace, monospace;
+  flex: none;
 }
 
 .tk-check-btn {
@@ -1106,6 +1169,8 @@
 }
 
 .tk-drawer-head {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;

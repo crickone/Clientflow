@@ -79,7 +79,9 @@ assert.equal(byDue[0].id, 4);
 assert.equal(byDue[byDue.length - 1].dueDate, null);
 
 assert.equal(isDueOverdue("2026-12-30", "todo", "2027-01-01"), true);
+assert.equal(isDueOverdue("2026-12-30", "in_review", "2027-01-01"), true);
 assert.equal(isDueOverdue("2026-12-30", "done", "2027-01-01"), false);
+assert.equal(isDueOverdue("2026-12-30", "canceled", "2027-01-01"), false);
 assert.equal(taskInitials("Christopher Walshe"), "CW");
 assert.ok(formatShortDueDate("2027-01-02").includes("Jan"));
 

@@ -3,7 +3,14 @@
  */
 
 export type TaskPriority = "urgent" | "high" | "medium" | "low" | "none";
-export type TaskStatus = "todo" | "in_progress" | "done";
+export type TaskStatus =
+  | "backlog"
+  | "todo"
+  | "in_progress"
+  | "in_review"
+  | "done"
+  | "canceled"
+  | "duplicate";
 export type TaskViewMode = "list" | "board";
 export type TaskGroupBy = "priority" | "status" | "project" | "assignee";
 export type TaskNavView = "my" | "all" | "created" | "week" | "team" | "done" | "projects";
@@ -55,7 +62,15 @@ export interface TaskMemberOption {
 }
 
 export const TASK_PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low", "none"];
-export const TASK_STATUSES: readonly TaskStatus[] = ["todo", "in_progress", "done"];
+export const TASK_STATUSES: readonly TaskStatus[] = [
+  "backlog",
+  "todo",
+  "in_progress",
+  "in_review",
+  "done",
+  "canceled",
+  "duplicate",
+];
 
 export const PRIORITY_META: Record<TaskPriority, { label: string; rank: number; color: string }> = {
   urgent: { label: "Urgent", rank: 0, color: "#f97316" },
@@ -65,11 +80,22 @@ export const PRIORITY_META: Record<TaskPriority, { label: string; rank: number; 
   none: { label: "No priority", rank: 4, color: "#52525b" },
 };
 
-export const STATUS_META: Record<TaskStatus, { label: string; rank: number; color: string }> = {
-  todo: { label: "To do", rank: 0, color: "#a1a1aa" },
-  in_progress: { label: "In progress", rank: 1, color: "#5b95ff" },
-  done: { label: "Done", rank: 2, color: "#22c55e" },
+export const STATUS_META: Record<
+  TaskStatus,
+  { label: string; rank: number; color: string; shortcut: string }
+> = {
+  backlog: { label: "Backlog", rank: 0, color: "#9ca3af", shortcut: "0" },
+  todo: { label: "Not Started", rank: 1, color: "#a1a1aa", shortcut: "1" },
+  in_progress: { label: "In Progress", rank: 2, color: "#f59e0b", shortcut: "2" },
+  in_review: { label: "In Review", rank: 3, color: "#a78bfa", shortcut: "3" },
+  done: { label: "Completed", rank: 4, color: "#34d399", shortcut: "4" },
+  canceled: { label: "Canceled", rank: 5, color: "#9ca3af", shortcut: "5" },
+  duplicate: { label: "Duplicate", rank: 6, color: "#9ca3af", shortcut: "6" },
 };
+
+export function isTaskClosed(status: TaskStatus): boolean {
+  return status === "done" || status === "canceled" || status === "duplicate";
+}
 
 export const PROJECT_COLORS = [
   "#5b95ff",
@@ -138,7 +164,7 @@ export function formatCompactUpdated(ms: number): string {
 }
 
 export function isDueOverdue(dueDate: string | null, status: TaskStatus, todayIso: string): boolean {
-  if (!dueDate || status === "done") return false;
+  if (!dueDate || isTaskClosed(status)) return false;
   return dueDate < todayIso;
 }
 
@@ -171,19 +197,19 @@ export function filterTasksForView(
       if (opts.navView === "my") {
         const mine = t.assigneeUserId === opts.currentUserId || (t.assigneeUserId === null && t.createdByUserId === opts.currentUserId);
         if (!mine) return false;
-        if (!opts.showCompleted && t.status === "done") return false;
+        if (!opts.showCompleted && isTaskClosed(t.status)) return false;
       } else if (opts.navView === "created") {
         if (t.createdByUserId !== opts.currentUserId) return false;
-        if (!opts.showCompleted && t.status === "done") return false;
+        if (!opts.showCompleted && isTaskClosed(t.status)) return false;
       } else if (opts.navView === "week") {
-        if (t.status === "done") return false;
+        if (isTaskClosed(t.status)) return false;
         if (!isDueWithinWeek(t.dueDate, opts.todayIso, opts.weekEndIso)) return false;
       } else if (opts.navView === "done") {
         if (t.status !== "done") return false;
       } else if (opts.navView === "all" || opts.navView === "team") {
-        if (!opts.showCompleted && t.status === "done") return false;
+        if (!opts.showCompleted && isTaskClosed(t.status)) return false;
       }
-    } else if (!opts.showCompleted && t.status === "done") {
+    } else if (!opts.showCompleted && isTaskClosed(t.status)) {
       return false;
     }
 

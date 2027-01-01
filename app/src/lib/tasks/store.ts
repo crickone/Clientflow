@@ -295,7 +295,7 @@ export function countOpenTasksForUser(tenantId: number, userId: number): number 
   const row = controlSqlite
     .prepare(
       `SELECT COUNT(*) AS n FROM workspace_tasks
-       WHERE tenant_id = ? AND status != 'done'
+       WHERE tenant_id = ? AND status NOT IN ('done', 'canceled', 'duplicate')
          AND (assignee_user_id = ? OR (assignee_user_id IS NULL AND created_by_user_id = ?))`,
     )
     .get(tenantId, userId, userId) as { n: number } | undefined;
