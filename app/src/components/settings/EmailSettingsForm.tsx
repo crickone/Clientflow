@@ -69,11 +69,9 @@ export function EmailSettingsForm({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div
         style={{
-          fontSize: 11,
-          letterSpacing: "0.1em",
-          textTransform: "uppercase",
+          fontSize: 13,
           color: "var(--text-tertiary)",
-          fontWeight: 600,
+          fontWeight: 500,
         }}
       >
         Or send via your own domain (Resend)

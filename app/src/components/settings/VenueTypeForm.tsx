@@ -67,8 +67,8 @@ export function VenueTypeForm({ current }: { current: VenueType }) {
               <div
                 style={{
                   fontFamily: "var(--font-heading), sans-serif",
-                  textTransform: "uppercase",
-                  fontSize: 18,
+                  fontSize: 16,
+                  fontWeight: 600,
                   color: active ? "var(--accent-ink)" : "var(--text-primary)",
                 }}
               >
@@ -76,11 +76,10 @@ export function VenueTypeForm({ current }: { current: VenueType }) {
               </div>
               <div
                 style={{
-                  fontFamily: "var(--font-mono), ui-monospace, monospace",
-                  fontSize: 11,
+                  fontSize: 12.5,
                   color: "var(--text-tertiary)",
-                  marginTop: 8,
-                  letterSpacing: "0.02em",
+                  marginTop: 6,
+                  lineHeight: 1.45,
                 }}
               >
                 {o.blurb}

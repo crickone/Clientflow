@@ -319,12 +319,10 @@ const gridRow: React.CSSProperties = {
   fontSize: 13,
 };
 const headRow: React.CSSProperties = {
-  background: "var(--surface-1)",
-  fontSize: 10.5,
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
+  background: "transparent",
+  fontSize: 12.5,
+  fontWeight: 500,
   color: "var(--text-tertiary)",
-  fontFamily: "var(--font-mono), monospace",
 };
 const cellClip: React.CSSProperties = {
   whiteSpace: "nowrap",

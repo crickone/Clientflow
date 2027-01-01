@@ -15,8 +15,10 @@ export const TabsList = React.forwardRef<
     className={cn(className)}
     style={{
       display: "flex",
-      gap: 2,
-      borderBottom: "1px solid var(--grid)",
+      alignItems: "center",
+      gap: 4,
+      paddingBottom: 12,
+      borderBottom: "1px solid var(--hairline)",
       // Tab strips (e.g. the 8-tab client profile) scroll horizontally instead of
       // overflowing the page on mobile.
       overflowX: "auto",
@@ -39,18 +41,18 @@ export const TabsTrigger = React.forwardRef<
       display: "inline-flex",
       alignItems: "center",
       gap: 7,
-      padding: "10px 12px",
+      height: 32,
+      padding: "0 12px",
       cursor: "pointer",
       font: "inherit",
       fontSize: 13.5,
       fontWeight: 500,
       background: "transparent",
-      border: "none",
-      borderBottom: "2px solid transparent",
+      border: "1px solid transparent",
+      borderRadius: 8,
       whiteSpace: "nowrap",
       flexShrink: 0,
-      marginBottom: -1,
-      transition: "color 0.18s var(--ease), border-color 0.18s var(--ease)",
+      transition: "color 0.14s var(--ease), background-color 0.14s var(--ease), border-color 0.14s var(--ease)",
       ...style,
     }}
     {...props}
@@ -65,7 +67,7 @@ export const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(className)}
-    style={{ paddingTop: 24, ...style }}
+    style={{ paddingTop: 20, ...style }}
     {...props}
   />
 ));

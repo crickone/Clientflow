@@ -67,11 +67,9 @@ export function AttendanceDashboard({
               key={p.key}
               onClick={() => router.push(`/attendance?range=${p.key}`)}
               style={{
-                padding: "8px 16px",
-                fontSize: 11,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                fontFamily: "var(--font-mono), monospace",
+                padding: "7px 14px",
+                fontSize: 13,
+                fontWeight: 500,
                 background: range === p.key ? "var(--surface-2)" : "transparent",
                 color: range === p.key ? "var(--text-primary)" : "var(--text-tertiary)",
                 border: "none",
@@ -82,8 +80,8 @@ export function AttendanceDashboard({
             </button>
           ))}
         </div>
-        <span style={{ fontSize: 12, color: "var(--text-tertiary)", fontFamily: "var(--font-mono), monospace" }}>
-          {fmtDate(from)} – {fmtDate(to)}
+        <span style={{ fontSize: 13, color: "var(--text-tertiary)", fontVariantNumeric: "tabular-nums" }}>
+          {fmtDate(from)} - {fmtDate(to)}
         </span>
         <Link href={`/attendance/bookings?from=${from}&to=${to}`} style={{ marginLeft: "auto" }}>
           <Button variant="outline" size="sm">
@@ -140,8 +138,8 @@ export function AttendanceDashboard({
               margin: 0,
               fontFamily: "var(--font-heading), sans-serif",
               fontSize: 16,
-              textTransform: "uppercase",
-              letterSpacing: "0.02em",
+              fontWeight: 600,
+              letterSpacing: "-0.01em",
             }}
           >
             Client activity
@@ -163,7 +161,8 @@ export function AttendanceDashboard({
         <div
           style={{
             border: "1px solid var(--hairline)",
-            borderRadius: "var(--radius)",
+            borderRadius: "var(--radius-lg)",
+            background: "var(--surface-1)",
             overflow: "hidden",
           }}
         >
@@ -172,14 +171,12 @@ export function AttendanceDashboard({
               display: "grid",
               gridTemplateColumns: "2fr 1fr 1.4fr 1fr",
               gap: 8,
-              padding: "10px 16px",
+              padding: "9px 16px",
               borderBottom: "1px solid var(--hairline)",
-              background: "var(--surface-1)",
-              fontSize: 10.5,
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
+              background: "transparent",
+              fontSize: 12.5,
+              fontWeight: 500,
               color: "var(--text-tertiary)",
-              fontFamily: "var(--font-mono), monospace",
             }}
           >
             <div>Client</div>
@@ -247,26 +244,24 @@ function StatCard({ label, value, foot }: { label: string; value: number | strin
     <div
       style={{
         border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius)",
+        borderRadius: "var(--radius-lg)",
         padding: "16px 18px",
         background: "var(--surface-1)",
       }}
     >
       <div
         style={{
-          fontSize: 10.5,
-          textTransform: "uppercase",
-          letterSpacing: "0.07em",
+          fontSize: 12.5,
+          fontWeight: 500,
           color: "var(--text-tertiary)",
-          fontFamily: "var(--font-mono), monospace",
         }}
       >
         {label}
       </div>
-      <div style={{ fontSize: 30, fontFamily: "var(--font-heading), sans-serif", lineHeight: 1.2, margin: "4px 0 2px" }}>
+      <div style={{ fontSize: 28, fontWeight: 600, fontFamily: "var(--font-heading), sans-serif", fontVariantNumeric: "tabular-nums", lineHeight: 1.2, margin: "4px 0 2px" }}>
         {value}
       </div>
-      <div style={{ fontSize: 12 }}>{foot}</div>
+      <div style={{ fontSize: 12.5 }}>{foot}</div>
     </div>
   );
 }
@@ -301,7 +296,7 @@ function DailyChart({ daily }: { daily: { date: string; count: number }[] }) {
     <div
       style={{
         border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius)",
+        borderRadius: "var(--radius-lg)",
         padding: "16px 18px",
         background: "var(--surface-1)",
       }}
@@ -309,11 +304,9 @@ function DailyChart({ daily }: { daily: { date: string; count: number }[] }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
         <div
           style={{
-            fontSize: 10.5,
-            textTransform: "uppercase",
-            letterSpacing: "0.07em",
+            fontSize: 13,
+            fontWeight: 500,
             color: "var(--text-tertiary)",
-            fontFamily: "var(--font-mono), monospace",
           }}
         >
           Bookings per day

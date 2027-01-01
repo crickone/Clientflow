@@ -40,23 +40,24 @@ export const DialogContent = React.forwardRef<
         width: "min(94vw, " + width + "px)",
         maxHeight: "92vh",
         overflowY: "auto",
-        background: "var(--bg)",
+        background: "var(--surface-1)",
         border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius)",
+        borderRadius: "var(--radius-lg)",
         boxShadow: "var(--shadow-3)",
         zIndex: 70,
-        padding: 28,
+        padding: 24,
       }}
     >
       {title && (
         <DialogPrimitive.Title
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 22,
-            fontWeight: 400,
-            textTransform: "uppercase",
+            fontSize: 18,
+            fontWeight: 600,
+            letterSpacing: "-0.015em",
+            textTransform: "none",
             color: "var(--text-primary)",
-            marginBottom: description ? 8 : 20,
+            marginBottom: description ? 6 : 18,
           }}
         >
           {title}

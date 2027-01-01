@@ -59,10 +59,10 @@ export const SheetContent = React.forwardRef<
         <DialogPrimitive.Title
           style={{
             fontFamily: "var(--font-heading), sans-serif",
-            fontSize: 17,
-            fontWeight: 400,
-            textTransform: "uppercase",
-            letterSpacing: "0.02em",
+            fontSize: 16,
+            fontWeight: 600,
+            textTransform: "none",
+            letterSpacing: "-0.012em",
             color: "var(--text-primary)",
             margin: 0,
           }}

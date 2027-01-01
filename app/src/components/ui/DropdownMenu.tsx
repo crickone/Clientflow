@@ -20,7 +20,7 @@ export const DropdownMenuContent = React.forwardRef<
         backdropFilter: "blur(18px) saturate(150%)",
         WebkitBackdropFilter: "blur(18px) saturate(150%)",
         border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius)",
+        borderRadius: 12,
         boxShadow: "var(--shadow-3)",
         padding: 6,
         zIndex: 90,
@@ -62,11 +62,12 @@ DropdownMenuItem.displayName = "DropdownMenuItem";
 export const DropdownMenuLabel = ({ children }: { children: React.ReactNode }) => (
   <DropdownPrimitive.Label
     style={{
-      padding: "6px 10px 8px",
-      fontFamily: "var(--font-mono), ui-monospace, monospace",
-      fontSize: 10.5,
-      letterSpacing: "0.08em",
-      textTransform: "uppercase",
+      padding: "6px 10px 6px",
+      fontFamily: "inherit",
+      fontSize: 12,
+      fontWeight: 500,
+      letterSpacing: "-0.004em",
+      textTransform: "none",
       color: "var(--text-tertiary)",
     }}
   >

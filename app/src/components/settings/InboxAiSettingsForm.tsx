@@ -310,10 +310,8 @@ function TagGroup({
     <div>
       <div
         style={{
-          fontFamily: "var(--font-mono), monospace",
-          fontSize: 11,
-          letterSpacing: "0.06em",
-          textTransform: "uppercase",
+          fontSize: 12.5,
+          fontWeight: 500,
           color: "var(--text-tertiary)",
           marginBottom: 8,
         }}

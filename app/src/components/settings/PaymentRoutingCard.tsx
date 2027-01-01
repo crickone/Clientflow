@@ -43,10 +43,8 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
       <div>
         <div
           style={{
-            fontSize: 11,
-            fontFamily: "var(--font-mono), monospace",
-            textTransform: "uppercase",
-            letterSpacing: "0.08em",
+            fontSize: 12.5,
+            fontWeight: 500,
             color: "var(--text-tertiary)",
           }}
         >
@@ -85,10 +83,9 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
             </span>
             <span
               style={{
-                fontSize: 11,
-                fontFamily: "var(--font-mono), monospace",
+                fontSize: 12,
+                fontWeight: 500,
                 color: "var(--text-tertiary)",
-                textTransform: "uppercase",
               }}
             >
               1 rail active
@@ -158,10 +155,9 @@ export function PaymentRoutingCard({ state }: { state: TenantBillingRailState })
             </span>
             <span
               style={{
-                fontSize: 11,
-                fontFamily: "var(--font-mono), monospace",
-                color: state.stripeConnected ? "#16a34a" : "var(--text-tertiary)",
-                textTransform: "uppercase",
+                fontSize: 12,
+                fontWeight: 500,
+                color: state.stripeConnected ? "var(--success)" : "var(--text-tertiary)",
               }}
             >
               {state.stripeConnected ? "Active" : "Not connected"}
@@ -270,10 +266,9 @@ function RailOption({
           {recommended && (
             <span
               style={{
-                fontSize: 10,
-                fontFamily: "var(--font-mono), monospace",
-                textTransform: "uppercase",
-                padding: "1px 6px",
+                fontSize: 11.5,
+                fontWeight: 500,
+                padding: "2px 8px",
                 borderRadius: 999,
                 background: "var(--surface-2)",
                 color: "var(--text-secondary)",

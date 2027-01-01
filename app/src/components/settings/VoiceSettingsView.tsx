@@ -493,7 +493,7 @@ const quoteStyle: React.CSSProperties = {
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div>
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+      <div style={{ fontSize: 12.5, fontWeight: 500, color: "var(--text-tertiary)" }}>
         {label}
       </div>
       <div style={{ fontSize: 20, fontWeight: 600, marginTop: 4 }}>{value}</div>

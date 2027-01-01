@@ -92,7 +92,7 @@ export default async function NewAppointmentPage(props: Props) {
                 }}
               >
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
                     Balance
                   </div>
                   <div
@@ -112,15 +112,15 @@ export default async function NewAppointmentPage(props: Props) {
                   )}
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
                     Recipient
                   </div>
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-                    {voucher.recipientName ?? "—"}
+                    {voucher.recipientName ?? "-"}
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
                     Expiry
                   </div>
                   <div style={{ color: "var(--text-primary)", fontWeight: 500 }}>
@@ -128,7 +128,7 @@ export default async function NewAppointmentPage(props: Props) {
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-tertiary)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
+                  <div style={{ color: "var(--text-tertiary)", fontSize: 12.5, fontWeight: 500, marginBottom: 4 }}>
                     Status
                   </div>
                   {empty ? (
@@ -136,7 +136,7 @@ export default async function NewAppointmentPage(props: Props) {
                   ) : expired ? (
                     <Badge tone="red">Expired</Badge>
                   ) : partiallyUsed ? (
-                    <Badge tone="amber">Partial — ready</Badge>
+                    <Badge tone="amber">Partial · ready</Badge>
                   ) : (
                     <Badge tone="green">Ready to redeem</Badge>
                   )}

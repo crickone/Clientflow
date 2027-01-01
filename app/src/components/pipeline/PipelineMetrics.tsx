@@ -45,13 +45,13 @@ export function PipelineMetrics({
 function Tile({ label, value, sub, danger = false }: { label: string; value: string; sub: string; danger?: boolean }) {
   return (
     <Card style={{ padding: 16 }}>
-      <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-tertiary)", fontWeight: 500 }}>
+      <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", fontWeight: 500 }}>
         {label}
       </div>
-      <div style={{ fontSize: 26, fontWeight: 600, marginTop: 6, color: danger ? "#dc2626" : "var(--text-primary)", fontFamily: "var(--font-heading), sans-serif" }}>
+      <div style={{ fontSize: 26, fontWeight: 600, marginTop: 6, color: danger ? "var(--danger)" : "var(--text-primary)", fontFamily: "var(--font-heading), sans-serif", fontVariantNumeric: "tabular-nums" }}>
         {value}
       </div>
-      <div style={{ fontSize: 12, color: "var(--text-tertiary)", marginTop: 2 }}>{sub}</div>
+      <div style={{ fontSize: 12.5, color: "var(--text-tertiary)", marginTop: 2 }}>{sub}</div>
     </Card>
   );
 }

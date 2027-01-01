@@ -11,18 +11,18 @@ export function Avatar({ initials, size = 36, colour }: Props) {
       style={{
         width: size,
         height: size,
-        borderRadius: "var(--radius)",
+        borderRadius: "50%",
         background: bg,
         color: colour ? "#fff" : "var(--text-primary)",
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: size * 0.4,
-        fontWeight: 400,
-        letterSpacing: "0.02em",
+        fontFamily: "inherit",
+        fontSize: Math.round(size * 0.36),
+        fontWeight: 600,
+        letterSpacing: "0.01em",
         flexShrink: 0,
-        border: "1px solid var(--grid)",
+        border: "1px solid var(--hairline)",
       }}
     >
       {initials}

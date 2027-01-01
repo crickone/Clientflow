@@ -77,9 +77,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               left: "50%",
               transform: "translate(-50%, -50%)",
               width: "min(94vw, 420px)",
-              background: "var(--bg)",
+              background: "var(--surface-1)",
               border: "1px solid var(--hairline)",
-              borderRadius: "var(--radius)",
+              borderRadius: "var(--radius-lg)",
               boxShadow: "var(--shadow-2)",
               zIndex: 90,
               padding: 24,
@@ -89,12 +89,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             <DialogPrimitive.Title
               style={{
                 fontFamily: "var(--font-heading), sans-serif",
-                fontSize: 19,
-                fontWeight: 400,
-                textTransform: "uppercase",
+                fontSize: 17,
+                fontWeight: 600,
+                letterSpacing: "-0.012em",
+                textTransform: "none",
                 color: "var(--text-primary)",
-                marginBottom: opts?.body ? 8 : 22,
-                lineHeight: 1.15,
+                marginBottom: opts?.body ? 8 : 20,
+                lineHeight: 1.25,
               }}
             >
               {opts?.title ?? ""}

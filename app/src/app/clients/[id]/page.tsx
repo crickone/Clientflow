@@ -288,6 +288,8 @@ export default async function ClientProfile(
       : activeMembership.status === "ending"
         ? `${activeMembership.name} (Ending)`
         : activeMembership.name;
+  const cleanLast = client.lastName && !/^[-—–]+$/.test(client.lastName.trim()) ? client.lastName.trim() : "";
+  const fullName = `${client.firstName ?? ""} ${cleanLast}`.trim() || "No name";
   const defaultTab = searchParams?.tab && TAB_KEYS.has(searchParams.tab) ? searchParams.tab : "journey";
 
   const justCreated = searchParams?.new === "1";
@@ -308,11 +310,11 @@ export default async function ClientProfile(
       <header className="cp-head">
         <div className="cp-who">
           <span className="cp-avatar" aria-hidden>
-            {initialsOf(client.firstName, client.lastName)}
+            {initialsOf(client.firstName, cleanLast)}
           </span>
           <div className="cp-who-text">
             <h1 className="cp-name">
-              {client.firstName} {client.lastName}
+              {fullName}
             </h1>
             <p className="cp-origin">
               {vocab.member}
@@ -375,7 +377,7 @@ export default async function ClientProfile(
           </Link>
           <DeleteClientButton
             clientId={id}
-            clientName={`${client.firstName} ${client.lastName}`}
+            clientName={fullName}
             appointmentCount={appointments.length}
             packageCount={planCount}
           />

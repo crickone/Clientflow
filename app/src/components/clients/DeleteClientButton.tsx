@@ -60,7 +60,10 @@ export function DeleteClientButton({
       variant="outline"
       onClick={onClick}
       disabled={pending}
-      style={{ color: "#dc2626", borderColor: "#dc2626" }}
+      style={{
+        color: "var(--danger)",
+        borderColor: "color-mix(in srgb, var(--danger) 35%, transparent)",
+      }}
     >
       <Trash2 size={14} />
       {pending ? "Deleting…" : "Delete"}

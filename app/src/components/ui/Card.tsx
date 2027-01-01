@@ -49,12 +49,12 @@ export function CardLabel({
     <div
       {...rest}
       style={{
-        fontFamily: "var(--font-mono), ui-monospace, monospace",
-        fontSize: 10,
-        fontWeight: 400,
+        fontFamily: "inherit",
+        fontSize: 13,
+        fontWeight: 500,
         color: "var(--text-tertiary)",
-        letterSpacing: "0.14em",
-        textTransform: "uppercase",
+        letterSpacing: "-0.004em",
+        textTransform: "none",
         marginBottom: 10,
         ...style,
       }}
@@ -74,12 +74,13 @@ export function CardValue({
       {...rest}
       style={{
         fontFamily: "var(--font-heading), sans-serif",
-        fontSize: 36,
-        fontWeight: 400,
+        fontSize: 32,
+        fontWeight: 600,
         color: "var(--text-primary)",
-        lineHeight: 1,
-        textTransform: "uppercase",
-        letterSpacing: 0,
+        lineHeight: 1.05,
+        textTransform: "none",
+        letterSpacing: "-0.02em",
+        fontVariantNumeric: "tabular-nums",
         ...style,
       }}
     >

@@ -265,11 +265,9 @@ function rowStyle(cols: string): React.CSSProperties {
   return { display: "grid", gridTemplateColumns: cols, gap: 12, padding: "13px 16px", borderBottom: "1px solid var(--hairline)", alignItems: "center", fontSize: 13 };
 }
 const headRow: React.CSSProperties = {
-  background: "var(--surface-1)",
-  fontSize: 10.5,
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
+  background: "transparent",
+  fontSize: 12.5,
+  fontWeight: 500,
   color: "var(--text-tertiary)",
-  fontFamily: "var(--font-mono), monospace",
 };
 const cellMuted: React.CSSProperties = { color: "var(--text-secondary)", fontSize: 12.5 };

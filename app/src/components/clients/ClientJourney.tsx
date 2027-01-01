@@ -60,7 +60,7 @@ export function ClientJourney({ events }: { events: JourneyEvent[] }) {
                       {e.title}
                       <span className="cj-time">{time(e.at)}</span>
                     </div>
-                    {e.detail && <div className="cj-detail">{e.detail}</div>}
+                    {e.detail && <div className="cj-detail">{e.detail.replace(/ — /g, " · ")}</div>}
                   </div>
                 </li>
               );

@@ -399,7 +399,7 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
                 amountEur: depositAmount,
                 method: depositMethod,
                 packageId: null,
-                notes: `Deposit paid (${depositMethod.replace("_", " ")}) — €${balanceDue.toFixed(2)} balance due`,
+                notes: `Deposit paid (${depositMethod.replace("_", " ")}) · €${balanceDue.toFixed(2)} balance due`,
               }
             : { amountEur: input.paymentMethod === "package" ? 0 : input.totalPriceEur, method: input.paymentMethod, packageId },
       },

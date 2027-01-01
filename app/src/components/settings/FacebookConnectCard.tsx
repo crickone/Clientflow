@@ -32,7 +32,7 @@ const CAPABILITIES = [
 ] as const;
 
 const muted: React.CSSProperties = { fontSize: 13, color: "var(--text-tertiary)", lineHeight: 1.5 };
-const sectionLabel: React.CSSProperties = { fontSize: 12, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.06em" };
+const sectionLabel: React.CSSProperties = { fontSize: 12.5, fontWeight: 500, color: "var(--text-tertiary)" };
 
 export function FacebookConnectCard({
   configured,
