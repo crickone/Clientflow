@@ -21,6 +21,7 @@ import {
   Clock,
   CreditCard,
   Dumbbell,
+  FileText,
   Filter,
   Gift,
   Globe,
@@ -49,6 +50,7 @@ import {
   Upload,
   UserCog,
   Users,
+  Video,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -63,6 +65,7 @@ const SUBPANEL_ICONS: Record<SubPanelIconKey, LucideIcon> = {
   adonis: Bot,
   home: LayoutDashboard,
   inbox: MessagesSquare,
+  calls: Video,
   leads: Sparkles,
   people: Users,
   contacts: BookUser,
@@ -108,6 +111,7 @@ const SUBPANEL_ICONS: Record<SubPanelIconKey, LucideIcon> = {
   sparkle: Sparkles,
   clock: Clock,
   alert: AlertTriangle,
+  transcript: FileText,
 };
 
 function SubPanelLinks({ panel }: { panel: ResolvedSubPanel }) {

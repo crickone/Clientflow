@@ -21,6 +21,7 @@ export const BARE_PATHS = [
   "/accept-invite",
   "/forgot-password",
   "/reset-password",
+  "/meet",
 ] as const;
 
 /** True for a bare path itself and anything beneath it (/reset-password/abc123). */

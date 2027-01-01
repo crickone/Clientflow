@@ -188,8 +188,10 @@ export function AppShell({
     pathname === "/onboarding" || Boolean(pathname?.startsWith("/onboarding/"));
   const isBillingGate =
     pathname === "/billing/activate" || pathname === "/billing/suspended";
+  const isFullScreenCall =
+    pathname === "/calls/new" || /^\/calls\/[a-z0-9-]+$/i.test(pathname ?? "");
 
-  if (bare || isOnboarding || !user) {
+  if (bare || isOnboarding || isFullScreenCall || !user) {
     return <VocabProvider value={vocab}>{children}</VocabProvider>;
   }
 

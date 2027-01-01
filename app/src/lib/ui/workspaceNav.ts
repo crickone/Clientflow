@@ -7,6 +7,7 @@ export type WorkspaceId =
   | "adonis"
   | "home"
   | "inbox"
+  | "calls"
   | "leads"
   | "clients"
   | "schedule"
@@ -27,7 +28,8 @@ export type SubPanelIconKey =
   | "lock"
   | "sparkle"
   | "clock"
-  | "alert";
+  | "alert"
+  | "transcript";
 
 export interface RailWorkspaceItem {
   id: WorkspaceId;
@@ -117,6 +119,7 @@ export function resolveActiveWorkspace(pathname: string | null | undefined): Wor
   if (!p || p === "/" || p === "/dashboard" || p.startsWith("/dashboard/")) return "home";
   if (p === "/adonis" || p.startsWith("/adonis/")) return "adonis";
   if (p === "/communication" || p.startsWith("/communication/")) return "inbox";
+  if (p === "/calls" || p.startsWith("/calls/")) return "calls";
   if (p === "/leads" || p.startsWith("/leads/")) return "leads";
   if (
     p === "/clients" ||
@@ -244,6 +247,27 @@ function resolveSections(
 }
 
 const SUBPANEL_SECTIONS: Partial<Record<WorkspaceId, RawSubPanelSection[]>> = {
+  calls: [
+    {
+      title: "Views",
+      items: [
+        {
+          href: "/calls",
+          label: "All calls",
+          iconKey: "calls",
+          exact: true,
+          requireCleanQuery: true,
+        },
+        {
+          href: "/calls?filter=transcripts",
+          label: "Transcripts",
+          iconKey: "transcript",
+          exact: true,
+          queryMatch: { filter: "transcripts" },
+        },
+      ],
+    },
+  ],
   leads: [
     {
       items: [
@@ -524,6 +548,17 @@ export function buildPrimaryRailWorkspaces(ctx: WorkspaceNavContext): RailWorksp
     });
   }
 
+  // 3b. Calls (Quick video calls, guest links, recordings & AI transcripts)
+  items.push({
+    id: "calls",
+    label: "Calls",
+    href: "/calls",
+    iconKey: "calls",
+    badge: 0,
+    hasDot: false,
+    hasShellSubPanel: true,
+  });
+
   // 4. Leads
   if (pathAllowed(ctx.featureFlags, "/leads")) {
     const waiting = badges["/leads"] ?? 0;
@@ -653,6 +688,10 @@ export function buildSubPanelForWorkspace(
   let primaryAction: SubPanelAction | undefined;
 
   switch (workspaceId) {
+    case "calls":
+      title = "Calls";
+      primaryAction = { label: "Quick call", href: "/calls/new" };
+      break;
     case "leads":
       title = "Leads";
       if (pathAllowed(ctx.featureFlags, "/leads/new")) {

@@ -36,6 +36,9 @@ const PUBLIC_API_PREFIXES = [
   "/api/wearables/garmin/", // Garmin Health API push: path-secret-verified inside the route handler
   "/api/inbody/webhook/", // InBody (LookinBody Web) new-scan notification -- server-to-server, path-secret-verified inside the route handler
   "/api/voice/", // Gemini Live + Twilio voice webhooks (X-Twilio-Signature verified) and localhost bridge endpoints (x-voice-bridge-secret verified)
+  "/api/calls/public/", // public guest call lobby info + guest join registration (code-scoped, non-sensitive)
+  "/api/calls/ice", // STUN/TURN ICE server configuration for WebRTC video calls
+  "/api/calls/ws", // WebRTC signaling WebSocket handled directly by voice-gateway.mjs
   "/api/mcp", // Tenant-scoped MCP JSON-RPC endpoint — hashed per-tenant bearer token verified inside the route handler
   "/api/cron/", // self-authorizes via CRON_SECRET or an admin session
   "/api/platform/", // self-authorizes: service key + platform-admin session
@@ -246,6 +249,12 @@ function handle(req: NextRequest, scriptPolicy: string | null) {
   // Public GoCardless Direct Debit setup links (`/dd/<token>`) -- unauthenticated,
   // self-authorizing via HMAC-signed token (lib/gocardless/memberships.ts).
   if (pathname.startsWith("/dd/")) {
+    return pass();
+  }
+
+  // Public guest video-call join links (`/meet/<code>`) -- unauthenticated,
+  // room code verified server-side (lib/calls/store.ts).
+  if (pathname.startsWith("/meet/")) {
     return pass();
   }
 

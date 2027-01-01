@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
 import { handleTwilioMediaStream } from "./voice-bridge/session.mjs";
+import { handleCallSocket } from "./voice-bridge/callsHub.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_PORT = parseInt(process.env.PORT || "3000", 10) || 3000;
@@ -141,12 +142,31 @@ server.on("upgrade", (req, socket, head) => {
     return;
   }
 
+  if (pathname === "/api/calls/ws") {
+    let roomCode = "";
+    try {
+      roomCode = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`).searchParams.get("room") || "";
+    } catch {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const handle = handleCallSocket(ws, roomCode, {
+        onClose: () => {
+          activeSessions.delete(handle);
+        },
+      });
+      activeSessions.add(handle);
+    });
+    return;
+  }
+
   socket.destroy();
 });
 
 server.listen(PUBLIC_PORT, PUBLIC_HOST, () => {
   console.log(
-    `[voice-gateway] listening on http://${PUBLIC_HOST}:${PUBLIC_PORT} -> Next.js on ${INTERNAL_BASE_URL} (WS /api/voice/stream ready)`,
+    `[voice-gateway] listening on http://${PUBLIC_HOST}:${PUBLIC_PORT} -> Next.js on ${INTERNAL_BASE_URL} (WS /api/voice/stream & /api/calls/ws ready)`,
   );
 });
 
