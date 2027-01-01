@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import {
   Folder,
   FolderOpen,
   GripVertical,
+  History,
   Inbox,
   Layers,
   PanelLeftClose,
@@ -21,6 +22,8 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
+  SlidersHorizontal,
   Trash2,
   X,
   Zap,
@@ -107,6 +110,73 @@ export function WorkflowsListClient({
   // Drag-and-drop workflow -> folder
   const [dragWorkflowId, setDragWorkflowId] = useState<number | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<"unfiled" | number | null>(null);
+
+  // Per-row settings / move-to-folder popover menu
+  const [menuState, setMenuState] = useState<{
+    workflowId: number;
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const [menuCreatingFolder, setMenuCreatingFolder] = useState(false);
+  const [menuNewFolderName, setMenuNewFolderName] = useState("");
+  const [menuCreatingBusy, setMenuCreatingBusy] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  function closeRowMenu() {
+    setMenuState(null);
+    setMenuCreatingFolder(false);
+    setMenuNewFolderName("");
+  }
+
+  function openRowMenu(e: React.MouseEvent<HTMLButtonElement>, workflowId: number, align: "left" | "right" = "right") {
+    e.stopPropagation();
+    if (menuState?.workflowId === workflowId) {
+      closeRowMenu();
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 236;
+    const estHeight = Math.min(360, 175 + folders.length * 32);
+    const rawLeft = align === "left" ? rect.left : rect.right - menuWidth;
+    const left = Math.max(12, Math.min(rawLeft, window.innerWidth - menuWidth - 12));
+    const openAbove = window.innerHeight - rect.bottom < estHeight + 16 && rect.top > estHeight;
+    setMenuCreatingFolder(false);
+    setMenuNewFolderName("");
+    setMenuState(
+      openAbove
+        ? { workflowId, left, bottom: Math.max(12, window.innerHeight - rect.top + 6) }
+        : { workflowId, left, top: rect.bottom + 6 },
+    );
+  }
+
+  useEffect(() => {
+    if (!menuState) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest("[data-row-menu-trigger]")) return;
+      closeRowMenu();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeRowMenu();
+    };
+    const onScroll = (e: Event) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+      closeRowMenu();
+    };
+    const onResize = () => closeRowMenu();
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [menuState]);
 
   // Persist active folder/status/query in URL without forcing full re-render
   useEffect(() => {
@@ -282,6 +352,48 @@ export function WorkflowsListClient({
     } catch {
       setItems((prev) => prev.map((x) => (x.id === workflowId ? { ...x, folderId: prevFolderId } : x)));
       toast.error("Network error while moving automation.");
+    }
+  }
+
+  async function handleCreateFolderAndMove(workflowId: number) {
+    const clean = menuNewFolderName.trim();
+    if (!clean || !isAdmin || menuCreatingBusy) return;
+    setMenuCreatingBusy(true);
+    try {
+      const color = FOLDER_COLORS[folders.length % FOLDER_COLORS.length];
+      const res = await fetch("/api/workflows/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: clean, color }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        const created: WorkflowFolder = data.folder;
+        setFolders((prev) => [...prev, created]);
+        closeRowMenu();
+        const existing = items.find((x) => x.id === workflowId);
+        setItems((prev) => prev.map((x) => (x.id === workflowId ? { ...x, folderId: created.id } : x)));
+        const moveRes = await fetch(`/api/workflows/${workflowId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folderId: created.id }),
+        });
+        const moveData = await moveRes.json().catch(() => ({}));
+        if (moveRes.ok && moveData.ok) {
+          toast.success(`Moved "${existing?.name ?? "automation"}" to ${created.name}`);
+        } else {
+          setItems((prev) =>
+            prev.map((x) => (x.id === workflowId ? { ...x, folderId: existing?.folderId ?? null } : x)),
+          );
+          toast.error(moveData.error || "Folder created, but could not move automation.");
+        }
+      } else {
+        toast.error(data.error || "Could not create folder.");
+      }
+    } catch {
+      toast.error("Network error while creating folder.");
+    } finally {
+      setMenuCreatingBusy(false);
     }
   }
 
@@ -874,7 +986,7 @@ export function WorkflowsListClient({
                       Status <SortIcon col="status" />
                     </button>
                   </th>
-                  <th style={{ width: 76 }} />
+                  <th style={{ width: 104 }} />
                 </tr>
               </thead>
               <tbody>
@@ -913,21 +1025,27 @@ export function WorkflowsListClient({
                       </td>
                       <td>
                         {isAdmin ? (
-                          <select
-                            className="wf-folder-select"
-                            aria-label={`Folder for ${w.name}`}
-                            value={w.folderId != null && folderObj ? String(w.folderId) : ""}
-                            onChange={(e) =>
-                              void moveWorkflowToFolder(w.id, e.target.value ? Number(e.target.value) : null)
-                            }
+                          <button
+                            type="button"
+                            className="wf-folder-chip-btn"
+                            data-row-menu-trigger="true"
+                            data-open={menuState?.workflowId === w.id}
+                            aria-label={`Move ${w.name} to another folder`}
+                            title="Click to move to another folder"
+                            onClick={(e) => openRowMenu(e, w.id, "left")}
                           >
-                            <option value="">Unfiled</option>
-                            {folders.map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name}
-                              </option>
-                            ))}
-                          </select>
+                            {folderObj ? (
+                              <>
+                                <Folder size={12} style={{ color: folderObj.color || undefined, flexShrink: 0 }} />
+                                <span>{folderObj.name}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Inbox size={12} style={{ opacity: 0.65, flexShrink: 0 }} />
+                                <span style={{ color: "var(--text-tertiary)" }}>Unfiled</span>
+                              </>
+                            )}
+                          </button>
                         ) : (
                           <span className="wf-hint">{folderObj?.name ?? "Unfiled"}</span>
                         )}
@@ -986,6 +1104,20 @@ export function WorkflowsListClient({
                             <button
                               type="button"
                               className="wf-icon-btn"
+                              data-row-menu-trigger="true"
+                              data-active={menuState?.workflowId === w.id}
+                              title="Move to folder & settings"
+                              aria-label={`Settings and folder for ${w.name}`}
+                              aria-expanded={menuState?.workflowId === w.id}
+                              aria-haspopup="menu"
+                              disabled={busyId === w.id}
+                              onClick={(e) => openRowMenu(e, w.id, "right")}
+                            >
+                              <Settings size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="wf-icon-btn"
                               title="Duplicate"
                               aria-label={`Duplicate ${w.name}`}
                               disabled={busyId === w.id}
@@ -1023,6 +1155,140 @@ export function WorkflowsListClient({
           </div>
         </div>
       </div>
+
+      {menuState &&
+        (() => {
+          const target = items.find((x) => x.id === menuState.workflowId);
+          if (!target) return null;
+          const targetHref = `/automations/${target.slug || target.id}`;
+          return (
+            <div
+              ref={menuRef}
+              className="wf-row-menu"
+              role="menu"
+              aria-label={`Move ${target.name} to folder`}
+              style={{
+                left: menuState.left,
+                top: menuState.top,
+                bottom: menuState.bottom,
+              }}
+            >
+              <div className="wf-row-menu-label">Move to folder</div>
+              <div className="wf-row-menu-scroll">
+                {folders.map((f) => {
+                  const isCurrent = target.folderId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCurrent}
+                      className="wf-row-menu-item"
+                      data-selected={isCurrent}
+                      onClick={() => {
+                        closeRowMenu();
+                        void moveWorkflowToFolder(target.id, f.id);
+                      }}
+                    >
+                      <span className="wf-row-menu-item-left">
+                        <Folder size={13} style={{ color: f.color || undefined, flexShrink: 0 }} />
+                        <span className="wf-folder-name">{f.name}</span>
+                      </span>
+                      {isCurrent && <Check size={13} style={{ flexShrink: 0 }} />}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={target.folderId == null}
+                  className="wf-row-menu-item"
+                  data-selected={target.folderId == null}
+                  onClick={() => {
+                    closeRowMenu();
+                    void moveWorkflowToFolder(target.id, null);
+                  }}
+                >
+                  <span className="wf-row-menu-item-left">
+                    <Inbox size={13} style={{ flexShrink: 0 }} />
+                    <span className="wf-folder-name">Unfiled</span>
+                  </span>
+                  {target.folderId == null && <Check size={13} style={{ flexShrink: 0 }} />}
+                </button>
+              </div>
+
+              {menuCreatingFolder ? (
+                <div className="wf-row-menu-new-box">
+                  <input
+                    type="text"
+                    className="wf-input"
+                    style={{ padding: "5px 8px", fontSize: 13 }}
+                    placeholder="New folder name..."
+                    value={menuNewFolderName}
+                    autoFocus
+                    disabled={menuCreatingBusy}
+                    onChange={(e) => setMenuNewFolderName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void handleCreateFolderAndMove(target.id);
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setMenuCreatingFolder(false);
+                        setMenuNewFolderName("");
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="wf-icon-btn"
+                    title="Create and move"
+                    aria-label="Create folder and move automation"
+                    disabled={!menuNewFolderName.trim() || menuCreatingBusy}
+                    onClick={() => void handleCreateFolderAndMove(target.id)}
+                  >
+                    <Check size={13} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="wf-row-menu-item wf-row-menu-muted"
+                  onClick={() => setMenuCreatingFolder(true)}
+                >
+                  <span className="wf-row-menu-item-left">
+                    <Plus size={13} style={{ flexShrink: 0 }} />
+                    <span>New folder...</span>
+                  </span>
+                </button>
+              )}
+
+              <div className="wf-row-menu-sep" />
+
+              <Link
+                href={`${targetHref}?tab=settings`}
+                role="menuitem"
+                className="wf-row-menu-item"
+                onClick={closeRowMenu}
+              >
+                <span className="wf-row-menu-item-left">
+                  <SlidersHorizontal size={13} style={{ flexShrink: 0 }} />
+                  <span>Automation settings</span>
+                </span>
+              </Link>
+              <Link
+                href={`${targetHref}?tab=runs`}
+                role="menuitem"
+                className="wf-row-menu-item"
+                onClick={closeRowMenu}
+              >
+                <span className="wf-row-menu-item-left">
+                  <History size={13} style={{ flexShrink: 0 }} />
+                  <span>View runs</span>
+                </span>
+              </Link>
+            </div>
+          );
+        })()}
 
       {showNewModal && (
         <div
