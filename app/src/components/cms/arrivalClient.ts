@@ -1,8 +1,16 @@
 "use client";
 
-import { arrivalFromPage, type Arrival } from "@/lib/arrival";
+import {
+  arrivalFromPage,
+  INHERIT_WINDOW_MS,
+  isUntraced,
+  parseArrival,
+  pickBetterArrival,
+  type Arrival,
+} from "@/lib/arrival";
 
-const KEY = "aa_arrival";
+const SESSION_KEY = "aa_arrival";
+const LONG_TERM_KEY = "aa_arrival_lt";
 
 /** The visitor accepted the site's cookie banner (SiteTracking; one site per origin). */
 function consented(): boolean {
@@ -17,42 +25,80 @@ function consented(): boolean {
   return false;
 }
 
+function readStored(storage: Storage, key: string, maxAgeMs?: number): Arrival | null {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed = parseArrival(raw);
+    if (!parsed) return null;
+    if (maxAgeMs != null && parsed.at != null && Date.now() - parsed.at > maxAgeMs) {
+      storage.removeItem(key);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Note how this visit began, once per visit (sessionStorage: gone when the
- * tab closes) — and only for a visitor who accepted the cookie banner, since
- * it's kept on their device. Only ever sent anywhere when the person sends a
- * form or starts a checkout (lib/arrival.ts). SiteTracking calls this again
- * the moment they click Accept, while the landing page's address is still
- * the one they arrived on.
+ * Note how this visit began (UTMs, click ids, referrer) in ephemeral tab
+ * sessionStorage so navigating across pages on the business's own site
+ * (e.g. / -> /vouchers or /book) never drops ad tags before checkout or form
+ * submit, even on sites without third-party tags or before the banner is
+ * clicked.
+ *
+ * When the visitor has explicitly consented to cookies, traced arrivals are
+ * also mirrored to localStorage for 30 days so a returning buyer who comes
+ * back in a new tab or days later still credits the ad that brought them.
+ *
+ * A fresh tagged/paid ad click always upgrades an earlier untraced visit
+ * (and a plain internal navigation never overwrites a traced ad arrival).
  */
 export function rememberArrival(): void {
   try {
-    if (!consented() || sessionStorage.getItem(KEY)) return;
-    const a = arrivalFromPage(window.location.href, document.referrer || "", Date.now());
-    sessionStorage.setItem(KEY, JSON.stringify(a ?? { landing: window.location.pathname, at: Date.now() }));
+    const now = Date.now();
+    const incoming =
+      arrivalFromPage(window.location.href, document.referrer || "", now) ?? {
+        landing: window.location.pathname,
+        at: now,
+      };
+    const existingSession = readStored(sessionStorage, SESSION_KEY);
+    const nextSession = pickBetterArrival(existingSession, incoming) ?? incoming;
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+
+    if (consented() && !isUntraced(nextSession)) {
+      const existingLt = readStored(localStorage, LONG_TERM_KEY, INHERIT_WINDOW_MS);
+      const nextLt = pickBetterArrival(existingLt, nextSession) ?? nextSession;
+      localStorage.setItem(LONG_TERM_KEY, JSON.stringify(nextLt));
+    }
   } catch {
     // storage blocked: the journey just won't say how they arrived
   }
 }
 
 /**
- * How this visit began: the remembered arrival when there is one, otherwise
- * what the current page shows (its ad tags and referrer) — which covers an ad
- * that lands straight on the page where they sign up or buy, with nothing
- * stored.
+ * How this visit began: prefers a traced arrival from the current URL or tab
+ * session, then (for consented visitors) a 30-day remembered arrival in
+ * localStorage, then an untraced landing record.
  */
 export function readArrival(): Arrival | null {
+  let fromUrl: Arrival | null = null;
   try {
-    const raw = sessionStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Arrival;
+    fromUrl = arrivalFromPage(window.location.href, document.referrer || "", Date.now());
   } catch {
-    // fall through to the current page
+    fromUrl = null;
   }
-  try {
-    return arrivalFromPage(window.location.href, document.referrer || "", Date.now());
-  } catch {
-    return null;
+  const fromSession = typeof sessionStorage !== "undefined" ? readStored(sessionStorage, SESSION_KEY) : null;
+  const fromCurrentVisit = pickBetterArrival(fromSession, fromUrl);
+  if (fromCurrentVisit && !isUntraced(fromCurrentVisit)) return fromCurrentVisit;
+
+  if (consented() && typeof localStorage !== "undefined") {
+    const fromLt = readStored(localStorage, LONG_TERM_KEY, INHERIT_WINDOW_MS);
+    if (fromLt && !isUntraced(fromLt)) return fromLt;
   }
+
+  return fromCurrentVisit ?? fromSession ?? fromUrl;
 }
 
 let listening = false;

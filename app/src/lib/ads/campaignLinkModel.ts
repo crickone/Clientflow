@@ -35,13 +35,14 @@ export function specLandingSlug(spec: CampaignSpec): string | null {
  * ad link tags (AD_URL_TAGS) put them for a website lead. Null without a
  * campaign id.
  */
-export function leadFormArrival(raw: { campaign_id?: unknown; ad_id?: unknown } | null | undefined, now: number): Arrival | null {
+export function leadFormArrival(raw: { campaign_id?: unknown; adset_id?: unknown; ad_id?: unknown } | null | undefined, now: number): Arrival | null {
   const campaign = typeof raw?.campaign_id === "string" ? raw.campaign_id.trim() : "";
   if (!campaign) return null;
   return parseArrival({
     source: "facebook",
     medium: "paid",
     campaign,
+    term: typeof raw?.adset_id === "string" ? raw.adset_id : undefined,
     content: typeof raw?.ad_id === "string" ? raw.ad_id : undefined,
     at: now,
   });

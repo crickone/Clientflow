@@ -308,6 +308,25 @@
   font: 400 13px/1.5 var(--font-body), sans-serif;
 }
 
+.ads-notice-banner--action {
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ads-notice-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.ads-copy-btn {
+  flex: none;
+}
+
 .ads-notice-banner strong {
   color: var(--text-primary);
   font-weight: 550;
@@ -320,6 +339,38 @@
   background: var(--warning, #f59e0b);
   flex: none;
   margin-top: 6px;
+}
+
+.ads-notice-dot--info {
+  background: var(--accent, #5b95ff);
+}
+
+.ads-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ads-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  font: 500 11px/1 var(--font-body), sans-serif;
+  white-space: nowrap;
+  flex: none;
+}
+
+.ads-footnotes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 /* Macro-clean empty / connect state */

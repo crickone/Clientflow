@@ -18,6 +18,7 @@ import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
 import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
+import { linkMatchingLeadsToClient } from "@/lib/people/linkLead";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { recordCompletedSessionRows } from "@/lib/appointments/complete";
 import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
@@ -265,6 +266,14 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
         createdClientLabel = `${cleanFirst} ${cleanLast}`.trim();
       }
     }
+    // Auto-link any unlinked leads for this person so desk/self-bookings and
+    // downstream payments automatically attribute back to the ad that brought them.
+    linkMatchingLeadsToClient({
+      id: resolvedClientId,
+      firstName: cleanFirst,
+      email: cleanEmail,
+      phone: cleanPhone || null,
+    });
   }
 
   // Tear down everything written so far and return the error.

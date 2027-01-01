@@ -165,7 +165,8 @@ function ok(name: string, cond: boolean) {
     ok("unlink: the row is gone", tdb.select().from(schema.metaCampaignLinks).all().length === 0);
     ok("unlink: intake saves the next lead", (await intake("lf-2")) === 1);
     const second = leadOf("lf-2")!;
-    ok("unlink: the next lead is not on a campaign board", second.pipelineId !== board && second.campaign === "Lead form from Ads Manager" && second.arrival == null);
+    const secondArrival = JSON.parse(second.arrival ?? "null") as { campaign?: string } | null;
+    ok("unlink: the next lead is not on a campaign board but keeps Meta campaign id in arrival", second.pipelineId !== board && second.campaign === "Lead form from Ads Manager" && secondArrival?.campaign === "700");
     ok("unlink: the earlier lead stays where it is", leadOf("lf-1")!.pipelineId === board);
     const after = await runWithTenant(tid, () => metaSpendForTenant());
     ok("unlink: its spend counts nowhere", after.ok && after.bySlug.size === 0);

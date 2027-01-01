@@ -67,6 +67,13 @@ export function parseLeadgenEvents(payload: unknown): LeadgenChange[] {
   return out;
 }
 
+export interface MessagingReferral {
+  source?: string;
+  type?: string;
+  adId?: string;
+  ref?: string;
+}
+
 export interface MessagingEvent {
   /** "messenger" for a Page conversation, "instagram" for an Instagram DM. */
   channel: "messenger" | "instagram";
@@ -81,6 +88,8 @@ export interface MessagingEvent {
   timestamp: number;
   /** Photos, videos, audio and files, with Meta's (signed, expiring) CDN link. Empty when none. */
   attachments: MessagingAttachment[];
+  /** Click-to-Messenger / Click-to-Instagram-DM ad referral metadata, when present. */
+  referral?: MessagingReferral;
 }
 
 export interface MessagingAttachment {
@@ -133,6 +142,17 @@ export function parseMessagingEvents(payload: unknown): MessagingEvent[] {
           attachments.push({ type: type as MessagingAttachment["type"], url });
         }
       }
+      const rawRef = prop(ev, "referral") ?? prop(message, "referral") ?? prop(prop(ev, "postback"), "referral");
+      let referral: MessagingReferral | undefined;
+      if (rawRef && typeof rawRef === "object") {
+        const refSource = str(prop(rawRef, "source")).trim() || undefined;
+        const refType = str(prop(rawRef, "type")).trim() || undefined;
+        const adId = str(prop(rawRef, "ad_id")).trim() || undefined;
+        const refVal = str(prop(rawRef, "ref")).trim() || undefined;
+        if (refSource || refType || adId || refVal) {
+          referral = { source: refSource, type: refType, adId, ref: refVal };
+        }
+      }
       out.push({
         channel,
         accountId,
@@ -142,6 +162,7 @@ export function parseMessagingEvents(payload: unknown): MessagingEvent[] {
         text,
         timestamp: toFiniteNumber(prop(ev, "timestamp")) ?? Date.now(),
         attachments,
+        ...(referral ? { referral } : {}),
       });
     }
   }

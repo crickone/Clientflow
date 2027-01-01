@@ -29,8 +29,18 @@ export function notifyCrmStageOnConn(conn: TenantDb, tenantId: number, leadId: n
       .where(eq(schema.leads.id, leadId))
       .get();
     // An Inbox-only conversation is on no board, so it is in no stage.
-    if (!lead || lead.inboxOnly || lead.source !== "facebook") return;
-    queueCrmStage(tenantId, lead, { role: stage.role ?? null, name: stage.name ?? null }, at);
+    if (!lead || lead.inboxOnly) return;
+    let sourceLeadId = lead.source === "facebook" ? lead.sourceLeadId : null;
+    if (!sourceLeadId) {
+      const ref = conn
+        .select({ sourceLeadId: schema.leadSourceRefs.sourceLeadId })
+        .from(schema.leadSourceRefs)
+        .where(and(eq(schema.leadSourceRefs.leadId, leadId), eq(schema.leadSourceRefs.source, "facebook")))
+        .get();
+      sourceLeadId = ref?.sourceLeadId ?? null;
+    }
+    if (!sourceLeadId) return;
+    queueCrmStage(tenantId, { id: lead.id, source: "facebook", sourceLeadId }, { role: stage.role ?? null, name: stage.name ?? null }, at);
   } catch (err) {
     console.error(`[pipeline] conversion-lead event for lead #${leadId} not queued:`, err);
   }
@@ -54,14 +64,20 @@ export function notifyCrmStage(leadId: number, stage: CrmStage | null | undefine
  */
 export function notifyCrmStageForClient(clientId: number, role: "booked" | "attended" | "won" | "repeat", forLeadId?: number): void {
   try {
-    const ids = new Set(
-      db
-        .select({ id: schema.leads.id })
-        .from(schema.leads)
-        .where(and(eq(schema.leads.clientId, clientId), eq(schema.leads.source, "facebook")))
-        .all()
-        .map((r) => r.id),
-    );
+    const directIds = db
+      .select({ id: schema.leads.id })
+      .from(schema.leads)
+      .where(and(eq(schema.leads.clientId, clientId), eq(schema.leads.source, "facebook")))
+      .all()
+      .map((r) => r.id);
+    const refIds = db
+      .select({ id: schema.leads.id })
+      .from(schema.leads)
+      .innerJoin(schema.leadSourceRefs, eq(schema.leadSourceRefs.leadId, schema.leads.id))
+      .where(and(eq(schema.leads.clientId, clientId), eq(schema.leadSourceRefs.source, "facebook")))
+      .all()
+      .map((r) => r.id);
+    const ids = new Set([...directIds, ...refIds]);
     if (forLeadId) ids.add(forLeadId);
     for (const id of ids) notifyCrmStage(id, { role });
   } catch (err) {

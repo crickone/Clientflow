@@ -23,6 +23,12 @@ export interface InboundMessage {
   media?: InboundMedia[];
   /** The name the sender gave their own WhatsApp profile, when the provider sends it. */
   fromName?: string;
+  /** Click-to-WhatsApp ad referral metadata, when present on the inbound webhook. */
+  referral?: {
+    adId?: string;
+    sourceUrl?: string;
+    ctwaClid?: string;
+  };
 }
 
 /** An inbound attachment as the provider described it, before download. */

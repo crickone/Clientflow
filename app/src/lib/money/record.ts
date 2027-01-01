@@ -328,7 +328,7 @@ const EMAIL_AT_ONCE: ReadonlySet<MoneyEvent["kind"]> = new Set([
   "membership_renewal",
 ]);
 /** Moves the client's lead card (won, then repeat customer). A voucher sale is the buyer's gift, not their own purchase. */
-const MOVES_LEAD: ReadonlySet<MoneyEvent["kind"]> = new Set(["payment", "package_sale", "booking", "online_order"]);
+const MOVES_LEAD: ReadonlySet<MoneyEvent["kind"]> = new Set(["payment", "package_sale", "booking", "online_order", "membership_renewal"]);
 
 function activityFor(event: MoneyEvent): { type: string; message: string; meta: object } | null {
   switch (event.kind) {

@@ -200,6 +200,24 @@ export class WhapiBridge implements WhatsAppBridge {
       const tsRaw = Number(getProp(m, "timestamp") ?? 0);
       // Whapi timestamps are seconds.
       const timestamp = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
+      const ctx = getProp(m, "context");
+      const extAd = getProp(ctx, "external_ad_reply");
+      const refObj = getProp(m, "referral") ?? getProp(ctx, "referral");
+      const adId =
+        String(
+          getProp(ctx, "ad_id") ??
+            getProp(refObj, "source_id") ??
+            getProp(refObj, "ad_id") ??
+            getProp(extAd, "source_id") ??
+            "",
+        ).trim() || undefined;
+      const sourceUrl =
+        String(getProp(refObj, "source_url") ?? getProp(extAd, "source_url") ?? "").trim() || undefined;
+      const ctwaClid =
+        String(getProp(refObj, "ctwa_clid") ?? getProp(ctx, "ctwa_clid") ?? "").trim() || undefined;
+      const isCtwa =
+        Boolean(adId || ctwaClid) ||
+        String(getProp(ctx, "conversion_source") ?? "").toLowerCase().includes("fb_ads");
       return {
         fromPhone: normalizePhone(from.split("@")[0]),
         text: body,
@@ -207,6 +225,7 @@ export class WhapiBridge implements WhatsAppBridge {
         timestamp: timestamp || Date.now(),
         ...(media ? { media: [media.item] } : {}),
         ...(typeof getProp(m, "from_name") === "string" && String(getProp(m, "from_name")).trim() ? { fromName: String(getProp(m, "from_name")).trim() } : {}),
+        ...(isCtwa ? { referral: { ...(adId ? { adId } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(ctwaClid ? { ctwaClid } : {}) } } : {}),
       };
     }
     return null;

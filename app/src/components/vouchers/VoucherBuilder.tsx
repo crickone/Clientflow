@@ -163,7 +163,7 @@ export function VoucherBuilder(p: VoucherBuilderProps) {
             value: check.order.valueCents / 100,
             currency: "EUR",
             content_name: title,
-            content_ids: [check.order.kind === "treatment" ? `voucher-therapy-${check.order.therapyId}` : "gift-voucher"],
+            content_ids: ["gift-voucher"],
             content_type: "product",
             num_items: 1,
           },

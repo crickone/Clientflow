@@ -802,3 +802,46 @@ export function buildVideoCreativeParams(p: {
  * campaigns by them for revenue and return on spend. Meta fills the {{...}}.
  */
 export const AD_URL_TAGS = "utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.id}}&utm_term={{adset.id}}&utm_content={{ad.id}}";
+
+/**
+ * Guarantee Meta dynamic UTM tracking on every creative launched or copied by
+ * AdonisAgent. Preserves any extra custom parameters an operator added in Meta
+ * Ads Manager, while enforcing utm_campaign={{campaign.id}}, utm_term={{adset.id}},
+ * and utm_content={{ad.id}} (and utm_source/utm_medium defaults) without
+ * percent-encoding Meta's {{...}} macros.
+ */
+export function ensureAdUrlTags(existing?: string | null): string {
+  const raw = (existing ?? "").trim().replace(/^\?+/, "");
+  if (!raw) return AD_URL_TAGS;
+  const pairs: Array<[string, string]> = [];
+  const seen = new Set<string>();
+  const required = new Map<string, string>([
+    ["utm_source", "facebook"],
+    ["utm_medium", "paid"],
+    ["utm_campaign", "{{campaign.id}}"],
+    ["utm_term", "{{adset.id}}"],
+    ["utm_content", "{{ad.id}}"],
+  ]);
+  const forcedMacros = new Set(["utm_campaign", "utm_term", "utm_content"]);
+  for (const part of raw.split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const key = (eq >= 0 ? part.slice(0, eq) : part).trim();
+    const val = (eq >= 0 ? part.slice(eq + 1) : "").trim();
+    if (!key) continue;
+    const lower = key.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    if (forcedMacros.has(lower)) {
+      pairs.push([lower, required.get(lower)!]);
+    } else if (required.has(lower)) {
+      pairs.push([lower, val || required.get(lower)!]);
+    } else {
+      pairs.push([key, val]);
+    }
+  }
+  for (const [k, v] of required) {
+    if (!seen.has(k)) pairs.push([k, v]);
+  }
+  return pairs.map(([k, v]) => (v ? `${k}=${v}` : k)).join("&");
+}

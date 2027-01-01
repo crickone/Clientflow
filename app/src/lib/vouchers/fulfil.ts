@@ -37,7 +37,8 @@ import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from 
 import { recordMoney } from "@/lib/money/record";
 import { queueVoucherPurchase } from "@/lib/facebook/capi";
 import { externalIdFor } from "@/lib/facebook/capiModel";
-import { parseArrival } from "@/lib/arrival";
+import { arrivalToInherit, parseArrival } from "@/lib/arrival";
+import { findEarlierArrivals } from "@/lib/arrivalInherit";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -144,6 +145,31 @@ export async function fulfilVoucherCheckout(
       recipientName: order.recipientName,
       title: voucherTitle({ kind: order.kind, valueEur: order.valueCents / 100, therapyName: therapyName(order.therapyId) }),
     });
+
+    const paidBeforeInherit = getVoucherOrder(order.id)!;
+    // A returning buyer (from an abandoned-checkout email, Meta Lead Ad, or
+    // earlier website visit) inherits their latest traced arrival within 30 days.
+    try {
+      const inherited = arrivalToInherit(
+        parseArrival(paidBeforeInherit.arrival),
+        findEarlierArrivals({
+          email: paidBeforeInherit.buyerEmail,
+          phone: paidBeforeInherit.buyerPhone,
+          clientId: voucher.purchaserClientId,
+          excludeVoucherOrderId: paidBeforeInherit.id,
+          now,
+        }),
+        now,
+      );
+      if (inherited) {
+        db.update(voucherOrders)
+          .set({ arrival: JSON.stringify(inherited) })
+          .where(eq(voucherOrders.id, paidBeforeInherit.id))
+          .run();
+      }
+    } catch (err) {
+      console.error(`[vouchers] arrival inherit for order #${order.id} failed:`, err);
+    }
 
     const paid = getVoucherOrder(order.id)!;
     // If an active voucher-store campaign is running (e.g. Christmas Gift Vouchers),
@@ -290,6 +316,7 @@ export async function recoverAbandonedVoucherCheckout(tenantId: number, session:
         campaign: campaign?.name ?? "Online gift voucher",
         person: { fullName: order.buyerName, email, phone },
         notes: `Started buying a ${title} gift voucher online for ${order.recipientName} but did not pay.`,
+        arrival: parseArrival(order.arrival),
       });
       const voucherLink = `${order.siteUrl.replace(/\/+$/, "")}/vouchers`;
       enrolLeadInSequence(lead, "checkout_abandoned", { offerName: `${title} gift voucher`, offerLink: voucherLink });

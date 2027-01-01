@@ -5,7 +5,7 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { leads, type Lead } from "@/lib/db/schema";
 import { boundTenantId } from "@/lib/db/tenant";
-import type { Arrival } from "@/lib/arrival";
+import { parseArrival, pickBetterArrival, type Arrival } from "@/lib/arrival";
 import { marketingCampaignForMetaCampaign } from "@/lib/ads/metaCampaignLinks";
 import { leadFormArrival } from "@/lib/ads/campaignLinkModel";
 import { queueWebsiteLead } from "@/lib/facebook/capi";
@@ -180,6 +180,7 @@ export async function enquiryArrived(e: Enquiry): Promise<EnquiryResult> {
       phone: e.person.phone ?? null,
       clientId: e.clientId ?? null,
       notes: e.notes ?? null,
+      arrival: e.arrival ?? null,
       createdAt: e.at != null ? new Date(e.at) : null,
     });
     return { lead: res.lead, outcome: outcomeOf(res, false) };
@@ -366,25 +367,28 @@ function leadInputFor(e: Enquiry, now: number): NormalizedLeadInput {
 }
 
 /**
- * A lead ad whose Meta campaign is linked to a marketing campaign (D7) takes
- * that campaign's name and board (its entry column), and an arrival naming
- * the Meta campaign and ad ids. Anything else is left as it came. Never
- * costs the lead: a failed read leaves it as it came.
+ * Every Meta lead ad always records its campaign / ad set / ad ids in `arrival`
+ * so Adonis attributes its downstream bookings, packages, memberships, and
+ * desk payments back to the exact Meta campaign even when the campaign was
+ * built in Meta Ads Manager and never manually linked to a marketing campaign.
+ * When it IS linked to a marketing campaign (D7), it also takes that campaign's
+ * name and board. Never costs the lead: a failed read leaves it as it came.
  */
 function withMarketingCampaign(input: NormalizedLeadInput, e: Enquiry, now: number): NormalizedLeadInput {
-  const raw = (e.raw && typeof e.raw === "object" ? e.raw : null) as { campaign_id?: unknown; ad_id?: unknown } | null;
+  const raw = (e.raw && typeof e.raw === "object" ? e.raw : null) as { campaign_id?: unknown; adset_id?: unknown; ad_id?: unknown } | null;
+  const arrival = input.arrival ?? leadFormArrival(raw, now);
   try {
     const campaign = marketingCampaignForMetaCampaign(typeof raw?.campaign_id === "string" ? raw.campaign_id : null);
-    if (!campaign) return input;
+    if (!campaign) return { ...input, arrival };
     return {
       ...input,
       campaign: campaign.name,
       pipelineId: pipelineForCampaign(campaign.id)?.id ?? input.pipelineId ?? null,
-      arrival: input.arrival ?? leadFormArrival(raw, now),
+      arrival,
     };
   } catch (err) {
     console.error(`[intake] ${input.sourceLeadId ?? "lead"}: reading its marketing campaign failed:`, err);
-    return input;
+    return { ...input, arrival };
   }
 }
 
@@ -401,7 +405,7 @@ function buyerCardOnBoard(e: Extract<Enquiry, { channel: "online_order" }>): Enq
   const email = e.person.email?.trim().toLowerCase() || null;
   const clientId = e.client.id;
   const already = db
-    .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName })
+    .select({ id: leads.id, notes: leads.notes, inboxOnly: leads.inboxOnly, clientId: leads.clientId, firstName: leads.firstName, arrival: leads.arrival })
     .from(leads)
     .where(and(eq(leads.pipelineId, sameBoard), email ? or(eq(leads.clientId, clientId), sql`lower(${leads.email}) = ${email}`) : eq(leads.clientId, clientId)))
     .orderBy(sql`${leads.clientId} = ${clientId} desc`, desc(leads.id))
@@ -409,8 +413,15 @@ function buyerCardOnBoard(e: Extract<Enquiry, { channel: "online_order" }>): Enq
     .find((l) => l.clientId === clientId || (l.clientId == null && firstNamesCompatible(l.firstName, e.client.firstName)));
   if (!already) return null;
   const note = e.notes ?? "";
+  const betterArrival = e.arrival ? pickBetterArrival(parseArrival(already.arrival), e.arrival) : null;
+  const nextArrival = betterArrival ? JSON.stringify(betterArrival) : null;
   db.update(leads)
-    .set({ clientId, notes: already.notes ? `${already.notes}\n${note}` : note, updatedAt: new Date() })
+    .set({
+      clientId,
+      notes: already.notes ? `${already.notes}\n${note}` : note,
+      ...(nextArrival && nextArrival !== already.arrival ? { arrival: nextArrival } : {}),
+      updatedAt: new Date(),
+    })
     .where(eq(leads.id, already.id))
     .run();
   try {

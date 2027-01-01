@@ -89,6 +89,7 @@ export async function POST(req: NextRequest) {
         providerMessageId: inbound.providerMessageId,
         at: inbound.timestamp,
         media: inbound.media,
+        ...(inbound.referral ? { referral: inbound.referral } : {}),
       });
     }
 

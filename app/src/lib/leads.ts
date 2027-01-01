@@ -31,7 +31,7 @@ import { LEAD_IMPORT_SOURCE } from "./leadImport";
 
 export type LeadStatus = "new" | "contacted" | "replied" | "booked" | "lost";
 
-import type { Arrival } from "@/lib/arrival";
+import { parseArrival, pickBetterArrival, type Arrival } from "@/lib/arrival";
 
 export interface NormalizedLeadInput {
   source?: string;
@@ -221,6 +221,7 @@ export interface VoucherSaleLeadInput {
   phone?: string | null;
   clientId?: number | null;
   notes?: string | null;
+  arrival?: Arrival | null;
   createdAt?: Date | null;
 }
 
@@ -250,8 +251,15 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
   if (same) {
     const id = same.id;
     fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
-    if (same.clientId == null && input.clientId != null) {
-      db.update(leads).set({ clientId: input.clientId, updatedAt: new Date() }).where(eq(leads.id, id)).run();
+    const patch: Partial<typeof leads.$inferInsert> = {};
+    if (same.clientId == null && input.clientId != null) patch.clientId = input.clientId;
+    if (input.arrival) {
+      const better = pickBetterArrival(parseArrival(same.arrival), input.arrival);
+      const nextJson = better ? JSON.stringify(better) : null;
+      if (nextJson && nextJson !== same.arrival) patch.arrival = nextJson;
+    }
+    if (Object.keys(patch).length) {
+      db.update(leads).set({ ...patch, updatedAt: new Date() }).where(eq(leads.id, id)).run();
     }
     if (note) appendLeadNotes(id, note);
     if (same.source !== "checkout") recordSourceRef(source, sourceLeadId, id);
@@ -297,7 +305,7 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
     phone: nz(input.phone),
     notes: note,
     rawPayload: null,
-    arrival: null,
+    arrival: input.arrival ? JSON.stringify(input.arrival) : null,
     assignedUserId: defaultAssigneeForNewLead(),
     pipelineId,
     ...(wonStageId != null ? stageColumns(wonStageId, wonStage) : {}),
@@ -663,7 +671,11 @@ function reuseSamePersonLead(
   fillLeadContact(id, { firstName: nz(ctx.firstName), lastName: nz(ctx.lastName), email: nz(input.email), phone: nz(input.phone) });
   const blanks: Partial<typeof leads.$inferInsert> = {};
   if (!nz(existing.therapyInterest) && nz(input.therapyInterest)) blanks.therapyInterest = nz(input.therapyInterest);
-  if (!existing.arrival && input.arrival) blanks.arrival = JSON.stringify(input.arrival);
+  if (input.arrival) {
+    const better = pickBetterArrival(parseArrival(existing.arrival), input.arrival);
+    const nextJson = better ? JSON.stringify(better) : null;
+    if (nextJson && nextJson !== existing.arrival) blanks.arrival = nextJson;
+  }
   if (Object.keys(blanks).length) db.update(leads).set(blanks).where(eq(leads.id, id)).run();
   if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(id, input.marketingConsent, { liftUnsubscribe: false });
 

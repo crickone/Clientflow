@@ -94,6 +94,7 @@ export async function POST(req: Request) {
           providerMessageId: ev.messageId,
           at: ev.timestamp,
           attachments: ev.attachments,
+          ...(ev.referral ? { referral: ev.referral } : {}),
         }),
       );
     } catch (err) {

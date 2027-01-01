@@ -44,6 +44,7 @@ import {
 } from "./controlsModel";
 import {
   AD_URL_TAGS,
+  ensureAdUrlTags,
   CONVERSION_EVENTS,
   PIXEL_OBJECTIVES,
   RETARGET_LABEL,
@@ -1470,7 +1471,7 @@ async function addVideoAdOnce(input: AddVideoToAdSetInput): Promise<AddVideoToAd
 
   const video = await uploadLibraryVideo(acct, token, Number(input.videoAssetId));
   const params = buildVideoCreativeParams({ name, pageId, instagramUserId: igUserId, video, message: message!, title: title!, description, callToAction: callToAction! });
-  const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...params, url_tags: copied.urlTags ?? AD_URL_TAGS })).id;
+  const creativeId = (await graph<{ id: string }>("POST", `${acct}/adcreatives`, token, { ...params, url_tags: ensureAdUrlTags(copied.urlTags) })).id;
   const adParams: Record<string, unknown> = { name, adset_id: set.id, creative: { creative_id: creativeId }, status: "ACTIVE" };
   if (trackingSpecs) adParams.tracking_specs = trackingSpecs;
   const adId = (await graph<{ id: string }>("POST", `${acct}/ads`, token, adParams)).id;

@@ -516,7 +516,7 @@ export default async function CampaignLandingPage(props: Props) {
 
   return (
     <>
-      {!data.isStaffPreview && data.campaign.status === "active" && <SiteBeacon />}
+      {!data.isStaffPreview && (data.campaign.status === "active" || data.campaign.status === "ready") && <SiteBeacon />}
       {!data.isStaffPreview && data.rememberKey && <RememberOfferAccess name={`oak_${data.campaign.id}`} value={data.rememberKey} />}
       {!data.isStaffPreview && (
         <SiteTracking siteSlug={data.publicSite.site.slug} pixelId={data.publicSite.site.metaPixelId} googleTagId={data.publicSite.site.googleTagId} />

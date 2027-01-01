@@ -1,6 +1,7 @@
 import "server-only";
-import { arrivalToInherit, INHERIT_WINDOW_MS, parseArrival } from "@/lib/arrival";
-import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
+import { arrivalToInherit, parseArrival } from "@/lib/arrival";
+import { findEarlierArrivals } from "@/lib/arrivalInherit";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -123,9 +124,20 @@ export async function fulfilCheckout(
       },
       {
         afterWrite: async ({ paymentIds }) => {
-          // A buyer back on a later visit (the "Checkout not finished" email, a saved
-          // link) pays with no record of the ad: the order keeps the earlier visit's.
-          const inherited = email ? arrivalToInherit(parseArrival(order.arrival), earlierArrivals(email, order.id, paidAtMs), paidAtMs) : null;
+          // A buyer back on a later visit (follow-up email, Lead Ad, website
+          // enquiry, saved link) pays with no record of the ad: inherit their
+          // latest traced arrival across all channels within 30 days.
+          const inherited = arrivalToInherit(
+            parseArrival(order.arrival),
+            findEarlierArrivals({
+              email,
+              phone: phone || null,
+              clientId: client.id,
+              excludeOfferOrderId: order.id,
+              now: paidAtMs,
+            }),
+            paidAtMs,
+          );
           const arrival = inherited ?? parseArrival(order.arrival);
 
           db.update(offerOrders)
@@ -189,27 +201,6 @@ export async function fulfilCheckout(
     }
     return { status: "fulfilled" as const, orderId: order.id };
   });
-}
-
-/**
- * The same buyer's earlier checkout leads and orders that carry an arrival,
- * from the last 30 days (lib/arrival.ts arrivalToInherit picks one). Email
- * is already lowercased.
- */
-function earlierArrivals(email: string, orderId: number, now: number): Array<{ arrival: string | null; at: number }> {
-  const since = now - INHERIT_WINDOW_MS;
-  const fromLeads = db
-    .select({ arrival: leads.arrival, at: leads.createdAt })
-    .from(leads)
-    .where(and(eq(leads.source, "checkout"), sql`lower(${leads.email}) = ${email}`, isNotNull(leads.arrival), gte(leads.createdAt, new Date(since))))
-    .all()
-    .map((r) => ({ arrival: r.arrival, at: r.at.getTime() }));
-  const fromOrders = db
-    .select({ arrival: offerOrders.arrival, at: offerOrders.createdAt })
-    .from(offerOrders)
-    .where(and(ne(offerOrders.id, orderId), sql`lower(${offerOrders.email}) = ${email}`, isNotNull(offerOrders.arrival), gte(offerOrders.createdAt, since)))
-    .all();
-  return [...fromLeads, ...fromOrders];
 }
 
 /**

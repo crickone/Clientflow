@@ -3,7 +3,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { socialContacts, type Client } from "@/lib/db/schema";
+import { leads, socialContacts, type Client } from "@/lib/db/schema";
+import { parseArrival, pickBetterArrival, type Arrival as VisitArrival } from "@/lib/arrival";
 import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { AiCapError } from "@/lib/ai/usage";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
@@ -46,6 +47,8 @@ export interface WhatsAppArrival {
   at: number;
   /** Photos, voice notes, documents, before download. */
   media?: InboundMedia[];
+  /** Click-to-WhatsApp ad referral metadata, when present. */
+  referral?: { adId?: string; sourceUrl?: string; ctwaClid?: string };
 }
 
 /** A WhatsApp the business sent itself (its phone, WhatsApp Web, another tool), not through Adonis. */
@@ -75,6 +78,8 @@ export interface DmArrival {
   at: number;
   /** Meta's (signed, expiring) links to photos, videos, audio and files. */
   attachments: Array<{ type: "image" | "video" | "audio" | "file"; url: string }>;
+  /** Click-to-Messenger / Click-to-Instagram-DM ad referral metadata, when present. */
+  referral?: { source?: string; type?: string; adId?: string; ref?: string };
 }
 
 export type Arrival = WhatsAppArrival | WhatsAppEcho | DmArrival;
@@ -241,6 +246,15 @@ async function whatsAppArrived(a: WhatsAppArrival): Promise<Arrived> {
     return { ownerType: "client", ownerId: client.id, messageId: stored.id, cardLeadId, created: false, formCopy: false };
   }
 
+  const adArrival: VisitArrival | null = a.referral
+    ? parseArrival({
+        source: "facebook",
+        medium: "paid",
+        content: a.referral.adId || undefined,
+        click: "facebook",
+        at: a.at,
+      })
+    : null;
   let lead = route?.owner === "lead" ? route.lead : undefined;
   let created = false;
   if (!lead) {
@@ -251,13 +265,23 @@ async function whatsAppArrived(a: WhatsAppArrival): Promise<Arrived> {
       // The name saved for them on the business's phone, else the one on their own profile.
       person: { phone: a.from, fullName: whatsappNameFor(a.from) ?? a.profileName ?? null },
       notes: "Inbound WhatsApp from an unknown number.",
+      arrival: adArrival,
     });
     lead = intake.lead;
     created = intake.outcome === "inbox_only";
-  } else if (!lead.firstName?.trim() && !lead.lastName?.trim()) {
-    // Known only by number so far: take the name from WhatsApp (only fills a blank name).
-    const name = whatsappNameFor(a.from) ?? a.profileName ?? null;
-    if (name) fillLeadContact(lead.id, splitFullName(name));
+  } else {
+    if (!lead.firstName?.trim() && !lead.lastName?.trim()) {
+      // Known only by number so far: take the name from WhatsApp (only fills a blank name).
+      const name = whatsappNameFor(a.from) ?? a.profileName ?? null;
+      if (name) fillLeadContact(lead.id, splitFullName(name));
+    }
+    if (adArrival) {
+      const better = pickBetterArrival(parseArrival(lead.arrival), adArrival);
+      const nextJson = better ? JSON.stringify(better) : null;
+      if (nextJson && nextJson !== lead.arrival) {
+        db.update(leads).set({ arrival: nextJson, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
+      }
+    }
   }
   const owner: ChatOwner = { type: "lead", id: lead.id };
   const stored = addMessage({
@@ -307,6 +331,17 @@ async function dmArrived(a: DmArrival): Promise<Arrived | null> {
   const meta = chatTransports().meta;
   const label = dmLabel(a.channel);
 
+  const dmAdArrival: VisitArrival | null =
+    a.referral && (a.referral.adId || (a.referral.source ?? "").toUpperCase() === "ADS")
+      ? parseArrival({
+          source: a.channel === "instagram" ? "instagram" : "facebook",
+          medium: "paid",
+          content: a.referral.adId || undefined,
+          click: "facebook",
+          at: a.at,
+        })
+      : null;
+
   let contact = findContact(a.channel, a.customerId, a.page.pageId);
   let created = false;
   if (!contact) {
@@ -319,6 +354,7 @@ async function dmArrived(a: DmArrival): Promise<Arrived | null> {
       providerRef: `${a.page.pageId}:${a.customerId}`,
       person: { firstName: profile.firstName, lastName: profile.lastName, fullName: profile.firstName ? undefined : profile.name },
       notes: `Started a conversation on ${label}${profile.username ? ` (@${profile.username})` : ""}.`,
+      arrival: dmAdArrival,
     });
     created = outcome === "inbox_only";
     db.insert(socialContacts)
@@ -335,6 +371,15 @@ async function dmArrived(a: DmArrival): Promise<Arrived | null> {
       .run();
     contact = findContact(a.channel, a.customerId, a.page.pageId);
     if (!contact) return null;
+  } else if (!a.echo && dmAdArrival && contact.ownerType === "lead") {
+    const existingLead = db.select({ arrival: leads.arrival }).from(leads).where(eq(leads.id, contact.ownerId)).get();
+    if (existingLead) {
+      const better = pickBetterArrival(parseArrival(existingLead.arrival), dmAdArrival);
+      const nextJson = better ? JSON.stringify(better) : null;
+      if (nextJson && nextJson !== existingLead.arrival) {
+        db.update(leads).set({ arrival: nextJson, updatedAt: new Date() }).where(eq(leads.id, contact.ownerId)).run();
+      }
+    }
   }
 
   // A lead whose chat its client owns: the message goes on the client

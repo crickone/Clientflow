@@ -14,6 +14,8 @@ export type Arrival = {
   source?: string;
   medium?: string;
   campaign?: string;
+  /** utm_term, e.g. Meta adset id ({{adset.id}}) or search keyword. */
+  term?: string;
   content?: string;
   /** A paid click: Facebook (fbclid) or Google (gclid). */
   click?: "facebook" | "google";
@@ -43,6 +45,7 @@ export function parseArrival(raw: unknown): Arrival | null {
     source: clean(o.source)?.toLowerCase(),
     medium: clean(o.medium)?.toLowerCase(),
     campaign: clean(o.campaign, 120),
+    term: clean(o.term, 120),
     content: clean(o.content, 120),
     click: o.click === "facebook" || o.click === "google" ? o.click : undefined,
     referrer: clean(o.referrer)?.toLowerCase(),
@@ -73,6 +76,7 @@ export function arrivalFromPage(href: string, referrer: string, now: number): Ar
     source: q.get("utm_source") ?? undefined,
     medium: q.get("utm_medium") ?? undefined,
     campaign: q.get("utm_campaign") ?? undefined,
+    term: q.get("utm_term") ?? undefined,
     content: q.get("utm_content") ?? undefined,
     click: q.has("fbclid") ? "facebook" : q.has("gclid") ? "google" : undefined,
     referrer: ref,
@@ -103,7 +107,47 @@ export function describeArrival(a: Arrival | null): string {
 
 /** Nothing on how they came: no tags, click id or referrer (a landing page alone is not a source). */
 export function isUntraced(a: Arrival | null): boolean {
-  return !a || (!a.source && !a.medium && !a.campaign && !a.click && !a.referrer);
+  return !a || (!a.source && !a.medium && !a.campaign && !a.term && !a.content && !a.click && !a.referrer);
+}
+
+/** Whether an arrival carries explicit campaign/ad tags or a paid click id (fbclid/gclid). */
+export function isTaggedOrPaid(a: Arrival | null): boolean {
+  if (!a) return false;
+  return Boolean(
+    a.campaign ||
+      a.term ||
+      a.content ||
+      a.click ||
+      /^(cpc|ppc|paid|paid_social|ads?)$/.test(a.medium ?? ""),
+  );
+}
+
+/** Whether an arrival is clearly from a Meta (Facebook/Instagram) ad or click. */
+export function isMetaClickArrival(a: Arrival | null): boolean {
+  if (!a) return false;
+  const src = (a.source ?? "").toLowerCase();
+  const ref = (a.referrer ?? "").toLowerCase();
+  const paid = a.click === "facebook" || /^(cpc|ppc|paid|paid_social|ads?)$/.test(a.medium ?? "");
+  if (a.click === "facebook") return true;
+  if (paid && /^(fb|facebook|meta|ig|instagram)$/.test(src)) return true;
+  if (paid && (/(^|\.)facebook\.com$|^fb\.me$/.test(ref) || /(^|\.)instagram\.com$/.test(ref))) return true;
+  return false;
+}
+
+/**
+ * Choose which arrival to keep when a visitor navigates or clicks a new link:
+ *  - an incoming tagged/paid ad click upgrades any previous arrival (so an
+ *    earlier direct visit or organic referrer never blocks a real ad click);
+ *  - any traced incoming arrival upgrades an untraced stored one;
+ *  - otherwise the existing traced arrival is preserved across page views.
+ */
+export function pickBetterArrival(current: Arrival | null, incoming: Arrival | null): Arrival | null {
+  if (!incoming) return current;
+  if (!current) return incoming;
+  if (isUntraced(incoming)) return current;
+  if (isUntraced(current)) return incoming;
+  if (isTaggedOrPaid(incoming)) return incoming;
+  return current;
 }
 
 /** How far back a returning buyer's earlier visit still counts. */

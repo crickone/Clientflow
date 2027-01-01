@@ -225,14 +225,14 @@ export function rememberCheckoutContext(tenantId: number, orderId: number, ctx: 
 }
 
 /** A paid offer. Only for a buyer whose checkout carried consent (rememberCheckoutContext). */
-export function queuePurchase(opts: { tenantId: number; orderId: number; valueCents: number; currency: string; person: Person; contentName: string }): void {
+export function queuePurchase(opts: { tenantId: number; siteId?: number | null; orderId: number; valueCents: number; currency: string; person: Person; contentName: string }): void {
   safely(`purchase ${opts.orderId}`, () => {
     const key = `order-${opts.tenantId}-${opts.orderId}`;
     const row = controlSqlite.prepare("SELECT data FROM capi_context WHERE key = ?").get(key) as { data: string } | undefined;
     if (!row) return void console.log(`[capi] tenant ${opts.tenantId} order ${opts.orderId}: Purchase not sent, the buyer had not accepted advertising cookies`);
     controlSqlite.prepare("DELETE FROM capi_context WHERE key = ?").run(key);
     const ctx = JSON.parse(row.data) as AdContext;
-    const target = pixelFor(opts.tenantId);
+    const target = pixelFor(opts.tenantId, opts.siteId);
     if (!target || !ctx.consent) return;
     // The browser's PurchaseEvent uses this exact id, so Meta keeps one of the two.
     const eventId = `offer-order-${opts.orderId}`;

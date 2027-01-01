@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { readArrival } from "@/components/cms/arrivalClient";
 
 export interface PublicBookTherapy {
   id: number;
@@ -140,6 +141,7 @@ export function PublicBookingWidget({
           phone: clientPhone,
           notes,
           website: honeypot,
+          arrival: readArrival(),
         }),
       });
       const json = (await res.json().catch(() => null)) as
@@ -149,6 +151,18 @@ export function PublicBookingWidget({
       if (!res.ok || !json || !json.ok) {
         setSubmitError(json && !json.ok && json.error ? json.error : "Booking failed. Please try another slot.");
         return;
+      }
+      try {
+        const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
+        if (typeof fbq === "function") {
+          fbq("track", "Schedule", {
+            value: json.priceEur,
+            currency: "EUR",
+            content_name: json.therapyName,
+          });
+        }
+      } catch {
+        /* optional browser pixel */
       }
       setConfirmed({
         date: json.date,

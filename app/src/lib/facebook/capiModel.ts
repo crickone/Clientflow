@@ -119,12 +119,14 @@ export function websiteEvent(opts: {
  */
 export function crmEvent(opts: { stageName: string; leadgenId: string; at?: number; externalId?: string | null }): CapiEvent | null {
   if (!isMetaLeadId(opts.leadgenId)) return null;
+  const asNum = Number(opts.leadgenId);
+  const leadIdVal = Number.isSafeInteger(asNum) ? asNum : opts.leadgenId;
   return {
     event_name: opts.stageName.slice(0, 50),
     event_time: Math.floor((opts.at ?? Date.now()) / 1000),
     event_id: `crm-${opts.leadgenId}-${crmStageSlug(opts.stageName)}`,
     action_source: "system_generated",
-    user_data: { lead_id: Number(opts.leadgenId), ...(opts.externalId ? { external_id: [sha256(opts.externalId)] } : {}) },
+    user_data: { lead_id: leadIdVal, ...(opts.externalId ? { external_id: [sha256(opts.externalId)] } : {}) },
     custom_data: { event_source: "crm", lead_event_source: "AdonisAgent" },
   };
 }

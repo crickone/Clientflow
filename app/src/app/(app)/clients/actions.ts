@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
 import { maybeAutoInviteNewClient, removeClientLogin } from "@/lib/clientapp/identity";
 import { clientName, findOrCreateClient, findSameClient, insertClient } from "@/lib/people/clients";
+import { linkMatchingLeadsToClient } from "@/lib/people/linkLead";
 import { sharedContact } from "@/lib/people/samePersonModel";
 import { logActivity } from "@/lib/queries";
 import { fireTrigger } from "@/lib/automations";
@@ -128,6 +129,12 @@ export async function createClientAction(
   });
 
   const id = made.id;
+  linkMatchingLeadsToClient({
+    id,
+    firstName: v.firstName,
+    email: v.email || null,
+    phone: v.phone,
+  });
   await logActivity("client.new", `New client added: ${v.firstName} ${v.lastName}`, {
     clientId: id,
   });

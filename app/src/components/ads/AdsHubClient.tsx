@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { Check, Copy, ExternalLink, Plus, RefreshCw } from "lucide-react";
 
 import { SortHeaderBtn } from "@/components/ui/SortHeaderBtn";
 import type { AccountPerformance, AdsOverview } from "@/lib/ads/accountInsights";
 import { RANGES } from "@/lib/ads/accountInsightsModel";
+import { AD_URL_TAGS } from "@/lib/ads/spec";
 import type { SortDir } from "@/lib/ui/tableSort";
 import type { AdCampaignListItem } from "./AdCampaignList";
 import { AD_STATUS, money, shownStatus } from "./status";
@@ -119,6 +120,17 @@ function AccountPerformanceSection({
 }) {
   const [sortKey, setSortKey] = React.useState<MetaSortKey>("spend");
   const [sortDir, setSortDir] = React.useState<SortDir>("desc");
+  const [copiedTags, setCopiedTags] = React.useState(false);
+
+  async function copyMetaTags() {
+    try {
+      await navigator.clipboard.writeText(AD_URL_TAGS);
+      setCopiedTags(true);
+      window.setTimeout(() => setCopiedTags(false), 2200);
+    } catch {
+      /* clipboard blocked */
+    }
+  }
 
   function toggleSort(key: MetaSortKey) {
     if (sortKey === key) {
@@ -130,7 +142,13 @@ function AccountPerformanceSection({
   }
 
   const m = (n: number | null) => (n == null ? "-" : money(n, a.currency));
-  const selling = a.sales > 0 || a.campaigns.some((c) => c.objectiveKind === "purchases");
+  const selling =
+    a.sales > 0 ||
+    a.revenue > 0 ||
+    a.campaigns.some((c) => c.objectiveKind === "purchases" || c.ours.sales > 0 || c.ours.revenue > 0);
+  const untaggedCount = a.untaggedCampaigns ?? 0;
+  const unassignedSales = a.unassignedMetaSales ?? 0;
+  const unassignedRev = a.unassignedMetaRevenue ?? 0;
 
   const filtered = React.useMemo(() => {
     const base = a.campaigns.filter((c) => {
@@ -217,6 +235,32 @@ function AccountPerformanceSection({
         </div>
       </div>
 
+      {untaggedCount > 0 && (
+        <div className="ads-notice-banner ads-notice-banner--action" role="status">
+          <div className="ads-notice-main">
+            <span className="ads-notice-dot ads-notice-dot--info" aria-hidden />
+            <span>
+              <strong>
+                {untaggedCount === 1
+                  ? "1 Ads Manager campaign is missing UTM URL tags"
+                  : `${untaggedCount} Ads Manager campaigns are missing UTM URL tags`}
+              </strong>{" "}
+              (campaigns built in Adonis are tagged automatically). Paste Adonis&apos;s URL parameters into Meta Ads
+              Manager so every sale maps cleanly to the exact campaign.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="ads-tool-btn ads-copy-btn"
+            onClick={copyMetaTags}
+            title={AD_URL_TAGS}
+          >
+            {copiedTags ? <Check size={13} /> : <Copy size={13} />}
+            <span>{copiedTags ? "Copied tags" : "Copy URL tags"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Streamlined 7-column sortable table */}
       {filtered.length === 0 ? (
         <div className="ads-error-banner">
@@ -260,22 +304,32 @@ function AccountPerformanceSection({
                 return (
                   <tr key={c.id}>
                     <td>
-                      {c.builtHere ? (
-                        <Link href={c.href} className="ads-name-link" title={c.name}>
-                          <span>{c.name}</span>
-                        </Link>
-                      ) : (
-                        <a
-                          href={c.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="ads-name-link"
-                          title={`${c.name} (Open in Meta Ads Manager)`}
-                        >
-                          <span>{c.name}</span>
-                          <ExternalLink size={11} className="ads-name-ext" aria-hidden />
-                        </a>
-                      )}
+                      <div className="ads-name-cell">
+                        {c.builtHere ? (
+                          <Link href={c.href} className="ads-name-link" title={c.name}>
+                            <span>{c.name}</span>
+                          </Link>
+                        ) : (
+                          <a
+                            href={c.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ads-name-link"
+                            title={`${c.name} (Open in Meta Ads Manager)`}
+                          >
+                            <span>{c.name}</span>
+                            <ExternalLink size={11} className="ads-name-ext" aria-hidden />
+                          </a>
+                        )}
+                        {c.trackingStatus === "untagged" && (
+                          <span
+                            className="ads-tag-pill"
+                            title="Missing utm_campaign={{campaign.id}} in Meta Ads Manager URL parameters"
+                          >
+                            No UTM
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <span className="ads-status" style={{ color: st.color }}>
@@ -326,9 +380,21 @@ function AccountPerformanceSection({
         </div>
       )}
 
-      {a.campaigns.length > 0 && a.quiet > 0 && (
-        <div className="ads-footnote">
-          {a.quiet} paused or ended {a.quiet === 1 ? "campaign" : "campaigns"} with no spend in this period {a.quiet === 1 ? "is" : "are"} hidden.
+      {(unassignedSales > 0 || (a.campaigns.length > 0 && a.quiet > 0)) && (
+        <div className="ads-footnotes">
+          {unassignedSales > 0 && (
+            <div className="ads-footnote">
+              Totals include {int(unassignedSales)}{" "}
+              {unassignedSales === 1 ? "Meta-click sale" : "Meta-click sales"} ({m(unassignedRev)}) from untagged Ads
+              Manager ads that could not be matched to a single campaign.
+            </div>
+          )}
+          {a.campaigns.length > 0 && a.quiet > 0 && (
+            <div className="ads-footnote">
+              {a.quiet} paused or ended {a.quiet === 1 ? "campaign" : "campaigns"} with no spend or attributed sales in
+              this period {a.quiet === 1 ? "is" : "are"} hidden.
+            </div>
+          )}
         </div>
       )}
     </div>

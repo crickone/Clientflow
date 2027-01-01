@@ -84,11 +84,15 @@ const requireLocal = createRequire(import.meta.url);
       ok(arrival?.campaign === "120200000000001" && arrival.source === "facebook" && arrival.content === "120200000000099", "its arrival names the Meta campaign id");
 
       // ── not linked ──
-      const asItCame = (l: { campaign: string | null; pipelineId: number; arrival: string | null }) =>
-        l.campaign === "Meta campaign name" && l.pipelineId === defaultPipelineId() && l.arrival == null;
-      ok(asItCame((await intake.enquiryArrived(leadAd("fb-2", "120200000000002", "two@example.test"))).lead), "a lead from a Meta campaign that is not linked is left as it came");
-      ok(asItCame((await intake.enquiryArrived(leadAd("fb-2b", null, "two.b@example.test"))).lead), "a lead with no Meta ids is left as it came");
-      ok(asItCame((await intake.enquiryArrived(leadAd("fb-3", "120200000000003", "three@example.test"))).lead), "a link to a deleted campaign is ignored");
+      // Unlinked Meta lead ads stay on the default board under their Meta campaign name,
+      // while ALWAYS keeping their Meta campaign id in `arrival` for Ads ROAS tracking.
+      const unlinkedOnDefault = (l: { campaign: string | null; pipelineId: number; arrival: string | null }, expectedCampaignId: string | null) => {
+        const a = JSON.parse(l.arrival ?? "null") as { campaign?: string } | null;
+        return l.campaign === "Meta campaign name" && l.pipelineId === defaultPipelineId() && (expectedCampaignId ? a?.campaign === expectedCampaignId : a == null);
+      };
+      ok(unlinkedOnDefault((await intake.enquiryArrived(leadAd("fb-2", "120200000000002", "two@example.test"))).lead, "120200000000002"), "unlinked lead ad stays on default board but keeps its Meta campaign id in arrival");
+      ok(unlinkedOnDefault((await intake.enquiryArrived(leadAd("fb-2b", null, "two.b@example.test"))).lead, null), "a lead with no Meta ids has no arrival");
+      ok(unlinkedOnDefault((await intake.enquiryArrived(leadAd("fb-3", "120200000000003", "three@example.test"))).lead, "120200000000003"), "a link to a deleted campaign stays on default board while keeping Meta arrival");
 
       // ── the inbound API (Make/Zapier) ──
       const inbound = (source: string, id: string, email: string) => {
@@ -97,7 +101,7 @@ const requireLocal = createRequire(import.meta.url);
       };
       const viaMake = (await inbound("facebook", "make-1", "make@example.test")).lead;
       ok(viaMake.campaign === "Spring offer" && viaMake.pipelineId === board, "a Facebook lead ad from Make lands on the linked campaign's board");
-      ok(asItCame((await inbound("zapier", "zap-1", "zap@example.test")).lead), "another source is left as it came");
+      ok(unlinkedOnDefault((await inbound("zapier", "zap-1", "zap@example.test")).lead, null), "another source is left as it came");
 
       // ── campaignIdForSpec ──
       const ad = (linkUrl: string) => ({ name: "Ad", creative: { designId: 1, format: "single", primaryText: "", headline: "", cta: "LEARN_MORE", linkUrl } });
