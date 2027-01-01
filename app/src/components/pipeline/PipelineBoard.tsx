@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LayoutGroup, motion } from "motion/react";
 import {
@@ -19,14 +19,23 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import Link from "next/link";
-import { Search, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowUpDown,
+  Filter,
+  LayoutGrid,
+  List,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Upload,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import type { LeadWithSla } from "@/lib/leads";
 import { setLeadStageAction } from "@/app/leads/actions";
 import { WON_ROLES, type StageRecord } from "@/lib/pipeline/roles";
 import type { PipelineRecord } from "@/lib/pipeline/pipelineRepo";
-import { computeBoardMetrics, metricInput } from "@/lib/pipeline/boardMetrics";
 import {
   ALL_TIME,
   LEAD_RANGE_LABELS,
@@ -39,11 +48,9 @@ import {
   type LeadRange,
 } from "@/lib/pipeline/leadDateRange";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
-import { Input } from "@/components/ui/Input";
 import { CallDialog } from "@/components/leads/CallDialog";
 import { LeadList } from "@/components/leads/LeadList";
 import { LeadCard } from "./LeadCard";
-import { PipelineMetrics } from "./PipelineMetrics";
 import { StageColumn } from "./StageColumn";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { PipelineStagesManager } from "@/components/settings/PipelineStagesManager";
@@ -56,23 +63,10 @@ function distinctValues(values: (string | null)[]): string[] {
   return [...new Set(values)].filter((v): v is string => Boolean(v)).sort();
 }
 
-const selectStyle: CSSProperties = {
-  height: 38,
-  padding: "0 12px",
-  borderRadius: "var(--radius)",
-  border: "1px solid var(--hairline)",
-  background: "var(--surface-1)",
-  color: "var(--text-primary)",
-  fontSize: 13,
-  fontFamily: "inherit",
-  cursor: "pointer",
-  minWidth: 140,
-};
-
 /**
  * The column under the pointer wins, falling back to overlap when the pointer
  * is between columns. Overlap alone picked the neighbouring column whenever
- * most of the 280px card hung over it.
+ * most of the card hung over it.
  */
 const dropUnderPointer: CollisionDetection = (args) => {
   const under = pointerWithin(args);
@@ -92,10 +86,9 @@ export function PipelineBoard({
   canManageStages,
   pipelines = [],
   activePipelineId,
-  figuresSince = null,
 }: {
   leads: LeadWithSla[];
-  /** Epoch ms the figures start from (the business's rollout day), or null for all time. */
+  /** Retained for caller compatibility; pipeline metrics live on Dashboard -> Leads & Pipeline. */
   figuresSince?: number | null;
   stages: StageRecord[];
   canManageStages: boolean;
@@ -109,6 +102,8 @@ export function PipelineBoard({
   const [leads, setLeads] = useState<LeadWithSla[]>(propLeads);
   const [view, setView] = useState<"board" | "list">("board");
   const [q, setQ] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [campaignFilter, setCampaignFilter] = useState("");
   const [therapyFilter, setTherapyFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
@@ -122,6 +117,7 @@ export function PipelineBoard({
   const [, startTransition] = useTransition();
   const draggingRef = useRef(false);
   const pendingIds = useRef<Set<number>>(new Set());
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Server is the source of truth; adopt refreshed props — but never mid-drag,
   // and preserve the optimistic stage of any move still awaiting the server, so
@@ -149,9 +145,7 @@ export function PipelineBoard({
     localStorage.setItem("leads.view", view);
   }, [view]);
 
-  // Restore saved filter selections once on mount — same pattern as the view
-  // toggle above, but only applied if still valid for these leads (a stale
-  // campaign/therapy/source no longer present would otherwise empty the board).
+  // Restore saved filter selections once on mount — only applied if still valid for these leads.
   useEffect(() => {
     const savedCampaign = localStorage.getItem("leads.filter.campaign");
     const savedTherapy = localStorage.getItem("leads.filter.therapy");
@@ -200,6 +194,10 @@ export function PipelineBoard({
     };
   }, [router]);
 
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
@@ -207,7 +205,7 @@ export function PipelineBoard({
   );
 
   // Distinct non-null values across ALL leads (not just `filtered`), so picking
-  // one filter never shrinks the options offered by the other two dropdowns.
+  // one filter never shrinks the options offered by the other dropdowns.
   const campaignOptions = useMemo(() => distinctValues(leads.map((l) => l.campaign)), [leads]);
   const therapyOptions = useMemo(() => distinctValues(leads.map((l) => l.therapyInterest)), [leads]);
   const sourceOptions = useMemo(() => distinctValues(leads.map((l) => l.source)), [leads]);
@@ -217,6 +215,29 @@ export function PipelineBoard({
   // The Dublin days the picked range covers (null for All time); follows `now` so "Today" rolls over.
   const rangeBounds = useMemo(() => leadRangeBounds(range, now), [range, now]);
   const rangeLabel = leadRangeLabel(range, now);
+
+  const activeFilterCount =
+    Number(Boolean(campaignFilter)) +
+    Number(Boolean(therapyFilter)) +
+    Number(Boolean(sourceFilter)) +
+    Number(range.key !== "all");
+
+  function clearFilters() {
+    setCampaignFilter("");
+    setTherapyFilter("");
+    setSourceFilter("");
+    pickRange(ALL_TIME);
+  }
+
+  function toggleSort() {
+    const next = sort === "newest" ? "hottest" : "newest";
+    setSort(next);
+    try {
+      localStorage.setItem("leads.sort", next);
+    } catch {
+      /* private mode */
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -235,13 +256,6 @@ export function PipelineBoard({
     // Hottest first: highest score first, unscored at the bottom, newest breaking ties.
     return sort === "hottest" ? [...out].sort((a, b) => (b.leadScore ?? -1) - (a.leadScore ?? -1) || b.createdAt.getTime() - a.createdAt.getTime()) : out;
   }, [leads, q, campaignFilter, therapyFilter, sourceFilter, rangeBounds, sort]);
-
-  // Segment-scoped metrics: recomputes from `filtered`, so the 4 tiles above
-  // the board always describe the currently-visible segment (search + filters).
-  const metrics = useMemo(
-    () => computeBoardMetrics(filtered.map(metricInput), now, figuresSince, { inRange: rangeBounds != null }),
-    [filtered, now, figuresSince, rangeBounds],
-  );
 
   // Funnel = ordinary stages (position order, as returned by listStages()); rails = lapsed/lost.
   const funnelStages = useMemo(
@@ -338,8 +352,131 @@ export function PipelineBoard({
 
   return (
     <>
+      <header className="leads-topbar">
+        <div className="leads-topbar-left">
+          <h1 className="leads-topbar-title">{activePipeline?.name ?? "Leads"}</h1>
+          <span className="leads-topbar-count">{filtered.length}</span>
+        </div>
+
+        <div className="leads-topbar-right">
+          <div className="leads-icon-seg" role="tablist" aria-label="View mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "list"}
+              className={view === "list" ? "is-active" : undefined}
+              onClick={() => setView("list")}
+              title="List view"
+              aria-label="List view"
+            >
+              <List size={14} />
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "board"}
+              className={view === "board" ? "is-active" : undefined}
+              onClick={() => setView("board")}
+              title="Board view"
+              aria-label="Board view"
+            >
+              <LayoutGrid size={14} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className={`leads-tool-btn${filtersOpen || activeFilterCount > 0 ? " is-active" : ""}`}
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            title="Filter leads"
+          >
+            <Filter size={13.5} />
+            <span>Filter</span>
+            {activeFilterCount > 0 && <span className="leads-tool-badge">{activeFilterCount}</span>}
+          </button>
+
+          {anyScored && (
+            <button
+              type="button"
+              className={`leads-tool-btn${sort === "hottest" ? " is-active" : ""}`}
+              onClick={toggleSort}
+              title={`Sorting by ${sort === "hottest" ? "hottest first" : "newest first"} (click to switch)`}
+            >
+              <ArrowUpDown size={13.5} />
+              <span>{sort === "hottest" ? "Hottest" : "Newest"}</span>
+            </button>
+          )}
+
+          {canManageStages && (
+            <button
+              type="button"
+              className="leads-tool-btn"
+              onClick={() => setManageOpen(true)}
+              title="Manage stages and pipeline"
+            >
+              <SlidersHorizontal size={13.5} />
+              <span className="leads-tool-label-lg">Stages</span>
+            </button>
+          )}
+
+          {canManageStages && (
+            <Link href="/leads/import" className="leads-tool-btn" title="Import leads">
+              <Upload size={13.5} />
+              <span className="leads-tool-label-lg">Import</span>
+            </Link>
+          )}
+
+          <Link href="/leads/new" className="inbox-top-new">
+            <Plus size={14} strokeWidth={2} />
+            <span>New</span>
+          </Link>
+
+          {searchOpen || q ? (
+            <div className="leads-search-box">
+              <Search size={13.5} className="leads-search-ic" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setQ("");
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="Search leads..."
+                aria-label="Search leads"
+              />
+              <button
+                type="button"
+                className="leads-search-clear"
+                onClick={() => {
+                  setQ("");
+                  setSearchOpen(false);
+                }}
+                aria-label="Close search"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="leads-tool-icon"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search leads"
+              title="Search leads"
+            >
+              <Search size={14.5} />
+            </button>
+          )}
+        </div>
+      </header>
+
       {pipelines.length > 0 && (
-        <nav aria-label="Pipelines" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
+        <nav className="leads-pipelines" aria-label="Pipelines">
           {pipelines.map((p) => {
             const active = p.id === activePipelineId;
             return (
@@ -347,16 +484,7 @@ export function PipelineBoard({
                 key={p.id}
                 href={p.isDefault ? "/leads" : `/leads?pipeline=${p.id}`}
                 aria-current={active ? "page" : undefined}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 999,
-                  border: `1px solid ${active ? "var(--accent)" : "var(--hairline)"}`,
-                  background: active ? "var(--accent)" : "var(--surface-1)",
-                  color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
-                  fontSize: 13,
-                  fontWeight: active ? 600 : 500,
-                  textDecoration: "none",
-                }}
+                className={`leads-pipe-tab${active ? " is-active" : ""}`}
               >
                 {p.name}
               </Link>
@@ -366,25 +494,13 @@ export function PipelineBoard({
         </nav>
       )}
 
-      <PipelineMetrics
-        metrics={metrics}
-        since={figuresSince}
-        now={now}
-        range={rangeBounds ? { label: range.key === "custom" ? rangeLabel : rangeLabel.toLowerCase(), from: rangeBounds.from } : null}
-      />
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-        <div style={{ position: "relative", flex: 1, maxWidth: 360 }}>
-          <Search size={15} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-tertiary)", pointerEvents: "none" }} />
-          <Input placeholder="Search leads…" value={q} onChange={(e) => setQ(e.target.value)} style={{ paddingLeft: 34 }} />
-        </div>
-
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {filtersOpen && (
+        <div className="leads-filter-bar">
           <select
             aria-label="Filter by campaign"
             value={campaignFilter}
             onChange={(e) => setCampaignFilter(e.target.value)}
-            style={selectStyle}
+            className="leads-filter-select"
           >
             <option value="">All campaigns</option>
             {campaignOptions.map((c) => (
@@ -395,7 +511,7 @@ export function PipelineBoard({
             aria-label="Filter by therapy interest"
             value={therapyFilter}
             onChange={(e) => setTherapyFilter(e.target.value)}
-            style={selectStyle}
+            className="leads-filter-select"
           >
             <option value="">All therapies</option>
             {therapyOptions.map((t) => (
@@ -406,34 +522,14 @@ export function PipelineBoard({
             aria-label="Filter by source"
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            style={selectStyle}
+            className="leads-filter-select"
           >
             <option value="">All sources</option>
             {sourceOptions.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
-          {anyScored && (
-            <select
-              aria-label="Sort leads"
-              value={sort}
-              onChange={(e) => {
-                const v = e.target.value === "hottest" ? "hottest" : "newest";
-                setSort(v);
-                try {
-                  localStorage.setItem("leads.sort", v);
-                } catch {
-                  /* private mode: the choice just isn't remembered */
-                }
-              }}
-              style={selectStyle}
-            >
-              <option value="newest">Newest first</option>
-              <option value="hottest">Hottest first</option>
-            </select>
-          )}
           <DateRangePicker
-            // Remount on a new range so the calendar opens on the saved custom days.
             key={serializeLeadRange(range)}
             presets={LEAD_RANGE_PRESETS.map((k) => ({ key: k, label: LEAD_RANGE_LABELS[k] }))}
             activeKey={range.key}
@@ -442,47 +538,18 @@ export function PipelineBoard({
             onPreset={(k) => pickRange(parseLeadRange(k))}
             onCustom={(from, to) => pickRange({ key: "custom", from, to })}
           />
-        </div>
-
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-          {canManageStages && (
-            <button
-              type="button"
-              onClick={() => setManageOpen(true)}
-              style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 38, padding: "0 12px", borderRadius: "var(--radius)", border: "1px solid var(--hairline)", background: "var(--surface-1)", color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit", cursor: "pointer" }}
-            >
-              <SlidersHorizontal size={14} /> Manage stages
+          {activeFilterCount > 0 && (
+            <button type="button" className="leads-filter-clear" onClick={clearFilters}>
+              Clear filters
             </button>
           )}
-          <div role="tablist" style={{ display: "inline-flex", background: "var(--surface-1)", border: "1px solid var(--hairline)", borderRadius: "var(--radius)", padding: 3, gap: 2 }}>
-          {(["board", "list"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              style={{
-                padding: "6px 14px",
-                borderRadius: "var(--radius)",
-                fontSize: 13,
-                fontWeight: 500,
-                textTransform: "capitalize",
-                border: "none",
-                cursor: "pointer",
-                fontFamily: "inherit",
-                color: view === v ? "var(--text-primary)" : "var(--text-secondary)",
-                background: view === v ? "var(--bg)" : "transparent",
-                boxShadow: view === v ? "0 1px 3px -1px rgba(0,0,0,0.1)" : "none",
-              }}
-            >
-              {v}
-            </button>
-          ))}
-          </div>
         </div>
-      </div>
+      )}
 
       {view === "list" ? (
-        <LeadList leads={filtered} stages={stages} />
+        <div className="leads-list-wrap">
+          <LeadList leads={filtered} stages={stages} />
+        </div>
       ) : (
         <DndContext
           sensors={sensors}
@@ -493,22 +560,33 @@ export function PipelineBoard({
         >
           <LayoutGroup>
             <div
+              className="leads-board"
               style={{
-                display: "flex",
-                gap: 12,
-                overflowX: "auto",
                 // Snapping fights the auto-scroll mid-drag and makes the board jump.
                 scrollSnapType: activeLead ? "none" : "x proximity",
-                paddingBottom: 12,
-                alignItems: "stretch",
               }}
             >
               {funnelStages.map((stage) => {
                 const cards = byStage.visible.get(stage.id) ?? [];
                 return (
-                  <StageColumn key={stage.id} stageId={stage.id} stage={stage} count={cards.length} total={byStage.totals.get(stage.id)}>
+                  <StageColumn
+                    key={stage.id}
+                    stageId={stage.id}
+                    stage={stage}
+                    count={cards.length}
+                    total={byStage.totals.get(stage.id)}
+                    addHref="/leads/new"
+                  >
                     {cards.map((lead) => (
-                      <DraggableCard key={lead.id} lead={lead} now={now} onOpen={openLead} onDraft={draftLead} onWhatsApp={whatsappLead} onCall={callLeadOpen} />
+                      <DraggableCard
+                        key={lead.id}
+                        lead={lead}
+                        now={now}
+                        onOpen={openLead}
+                        onDraft={draftLead}
+                        onWhatsApp={whatsappLead}
+                        onCall={callLeadOpen}
+                      />
                     ))}
                   </StageColumn>
                 );
@@ -527,7 +605,15 @@ export function PipelineBoard({
                     onToggle={() => setRailOpen((r) => ({ ...r, [stage.id]: !r[stage.id] }))}
                   >
                     {cards.map((lead) => (
-                      <DraggableCard key={lead.id} lead={lead} now={now} onOpen={openLead} onDraft={draftLead} onWhatsApp={whatsappLead} onCall={callLeadOpen} />
+                      <DraggableCard
+                        key={lead.id}
+                        lead={lead}
+                        now={now}
+                        onOpen={openLead}
+                        onDraft={draftLead}
+                        onWhatsApp={whatsappLead}
+                        onCall={callLeadOpen}
+                      />
                     ))}
                   </StageColumn>
                 );
@@ -536,7 +622,7 @@ export function PipelineBoard({
           </LayoutGroup>
           <DragOverlay>
             {activeLead ? (
-              <div style={{ width: 280 }}>
+              <div style={{ width: 272 }}>
                 <LeadCard lead={activeLead} now={now} onDraft={() => {}} onWhatsApp={() => {}} />
               </div>
             ) : null}
