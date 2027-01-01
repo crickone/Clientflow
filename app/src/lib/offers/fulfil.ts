@@ -16,6 +16,8 @@ import { findOrCreateClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { recordMoney, recordRefund } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { leadIdForClient } from "@/lib/pipeline/stage";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
 import { receiptAttachment } from "@/lib/receipts/email";
@@ -184,6 +186,17 @@ export async function fulfilCheckout(
     );
     // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.
     if (newClient) await fireTrigger("new_client_created", client.id);
+    await emitWorkflowEvent({
+      type: "offer.purchased",
+      clientId: client.id,
+      leadId: leadIdForClient(client.id),
+      offerId: offer?.id ?? order.offerId,
+      context: {
+        offerId: offer?.id ?? order.offerId,
+        offerName: offer?.title ?? "Online offer",
+        amount: formatEur(order.amountCents),
+      },
+    });
     // Only this caller won the claim above, so the admins hear about it once.
     notifyOfferSale({
       orderId: order.id,
@@ -300,6 +313,16 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
         offerLink = url ? (key ? `${url}${url.includes("?") ? "&" : "?"}${ACCESS_PARAM}=${encodeURIComponent(key)}` : url) : null;
       }
       enrolLeadInSequence(lead, "checkout_abandoned", { offerName: offer.title, offerLink: offerLink ?? "" });
+      await emitWorkflowEvent({
+        type: "checkout.abandoned",
+        leadId: lead.id,
+        offerId: offer.id,
+        context: {
+          offerId: offer.id,
+          offerName: offer.title,
+          offerLink: offerLink ?? "",
+        },
+      });
       await logActivity("offer_checkout_abandoned", `${lead.firstName || email || phone} started checkout for ${offer.title} but did not pay`, { leadId: lead.id, orderId: order.id });
     });
   } catch (err) {

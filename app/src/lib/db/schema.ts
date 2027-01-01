@@ -4863,3 +4863,92 @@ export type GaaEvent = typeof gaaEvents.$inferSelect;
 export type GaaEventRsvp = typeof gaaEventRsvps.$inferSelect;
 export type GaaTeamSheet = typeof gaaTeamSheets.$inferSelect;
 export type GaaTeamSheetSlot = typeof gaaTeamSheetSlots.$inferSelect;
+
+// ── Unified Visual Workflows (Automations v2) ─────────────────────────────────
+
+export const workflows = sqliteTable(
+  "workflows",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    slug: text("slug").unique(),
+    legacyTriggerKey: text("legacy_trigger_key").unique(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status", { enum: ["active", "paused", "draft"] }).notNull().default("draft"),
+    triggerType: text("trigger_type").notNull(),
+    triggerConfigJson: text("trigger_config_json").notNull().default("{}"),
+    stepsJson: text("steps_json").notNull().default("[]"),
+    settingsJson: text("settings_json").notNull().default("{}"),
+    webhookToken: text("webhook_token").unique(),
+    templateId: text("template_id"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => ({
+    byTriggerStatus: index("idx_workflows_trigger_status").on(t.triggerType, t.status),
+  }),
+);
+
+export const workflowRuns = sqliteTable(
+  "workflow_runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["active", "waiting", "finished", "stopped", "failed"] })
+      .notNull()
+      .default("active"),
+    contactType: text("contact_type", { enum: ["lead", "client", "external"] })
+      .notNull()
+      .default("external"),
+    leadId: integer("lead_id"),
+    clientId: integer("client_id"),
+    contactName: text("contact_name"),
+    contactEmail: text("contact_email"),
+    contactPhone: text("contact_phone"),
+    triggerEvent: text("trigger_event").notNull(),
+    currentStepId: text("current_step_id"),
+    nextRunAt: integer("next_run_at"),
+    contextJson: text("context_json").notNull().default("{}"),
+    stopReason: text("stop_reason"),
+    error: text("error"),
+    startedAt: integer("started_at").notNull(),
+    endedAt: integer("ended_at"),
+  },
+  (t) => ({
+    byDue: index("idx_workflow_runs_due").on(t.status, t.nextRunAt),
+    byWorkflow: index("idx_workflow_runs_workflow").on(t.workflowId, t.startedAt),
+    byLead: index("idx_workflow_runs_lead").on(t.leadId, t.status),
+    byClient: index("idx_workflow_runs_client").on(t.clientId, t.status),
+  }),
+);
+
+export const workflowStepLogs = sqliteTable(
+  "workflow_step_logs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => workflowRuns.id, { onDelete: "cascade" }),
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    stepId: text("step_id").notNull(),
+    stepType: text("step_type").notNull(),
+    stepLabel: text("step_label").notNull().default(""),
+    status: text("status", { enum: ["ok", "skipped", "waiting", "failed", "cancelled"] }).notNull(),
+    summary: text("summary").notNull().default(""),
+    outputJson: text("output_json"),
+    error: text("error"),
+    executedAt: integer("executed_at").notNull(),
+  },
+  (t) => ({
+    byRun: index("idx_workflow_step_logs_run").on(t.runId, t.executedAt),
+    byWorkflowStep: index("idx_workflow_step_logs_wf_step").on(t.workflowId, t.stepId),
+  }),
+);
+
+export type WorkflowRow = typeof workflows.$inferSelect;
+export type WorkflowRunRow = typeof workflowRuns.$inferSelect;
+export type WorkflowStepLogRow = typeof workflowStepLogs.$inferSelect;

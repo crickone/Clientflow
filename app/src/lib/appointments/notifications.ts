@@ -18,6 +18,7 @@ import {
   type Channel,
 } from "@/lib/automationModel";
 import { isTriggerEnabled } from "@/lib/automations/nurture";
+import { isHandledByWorkflow } from "@/lib/workflows/store";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getTheme } from "@/lib/settings";
 import { renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
@@ -278,6 +279,7 @@ export async function sendAppointmentConfirmation(
   } = {},
 ): Promise<boolean> {
   try {
+    if (isHandledByWorkflow("appointment_confirmed")) return false;
     if (!triggerIsEnabled("appointment_confirmed")) return false;
     const details = loadAppointmentDetails(appointmentId);
     if (!details) return false;
@@ -339,6 +341,7 @@ export async function dispatchAppointmentReminders(
   opts: { transport?: AppointmentNotificationTransport } = {},
 ): Promise<number> {
   return runWithTenant(tenantId, async () => {
+    if (isHandledByWorkflow("appointment_reminder")) return 0;
     if (!triggerIsEnabled("appointment_reminder")) return 0;
 
     const today = dateKey(nowMs);

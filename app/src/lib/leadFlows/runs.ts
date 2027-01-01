@@ -6,6 +6,7 @@ import { db, schema } from "@/lib/db";
 import type { LeadFlowRun } from "@/lib/db/schema";
 import { applyShortcodes, TRIGGER_LABELS, type Channel } from "@/lib/automationModel";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
+import { isHandledByWorkflow } from "@/lib/workflows/store";
 
 import { formatCallDay, formatCallTime, scheduleCallMessages } from "./callPlan";
 import { flowNow } from "./clock";
@@ -160,6 +161,7 @@ export function startFlow(leadId: number, triggerKey: string, opts: StartFlowOpt
   const now = opts.now ?? flowNow();
   const skip = (why: string): StartFlowResult => ({ runId: null, queued: 0, skipped: why });
   if (!LEAD_FLOW_KEY_SET.has(triggerKey)) return skip("not a lead flow");
+  if (isHandledByWorkflow(triggerKey)) return skip("handled by workflow");
   const lead = db.select().from(schema.leads).where(eq(schema.leads.id, leadId)).get();
   if (!lead) return skip("no such lead");
   // Do not contact (an import's DND or "not interested"): no flow until a person clears it.

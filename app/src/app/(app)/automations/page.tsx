@@ -1,21 +1,14 @@
-import { PageHeader } from "@/components/layout/PageHeader";
-import { requireUser } from "@/lib/auth";
-import { listTriggers } from "@/lib/automations";
-import { TriggerListView } from "@/components/automations/TriggerListView";
+import { getCurrentMembership, requireUser } from "@/lib/auth";
+import { ensureLegacyAutomationsMigrated } from "@/lib/workflows/migrateLegacy";
+import { listWorkflows } from "@/lib/workflows/store";
+import { WorkflowsListClient } from "@/components/automations/WorkflowsListClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function AutomationsPage() {
   await requireUser();
-  const triggers = listTriggers();
-  return (
-    <div className="app-page">
-      <PageHeader
-        eyebrow="Automations"
-        title="Automations"
-        subtitle="Choose a trigger below and create a series of messages to be sent when that action takes place."
-      />
-      <TriggerListView triggers={triggers} />
-    </div>
-  );
+  const isAdmin = getCurrentMembership()?.role === "admin";
+  ensureLegacyAutomationsMigrated();
+  const workflows = listWorkflows();
+  return <WorkflowsListClient initialWorkflows={workflows} isAdmin={isAdmin} />;
 }

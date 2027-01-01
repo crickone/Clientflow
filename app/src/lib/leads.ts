@@ -9,6 +9,7 @@ import { listStages, resolveEntryStageId, resolveStageIdByRole } from "./pipelin
 import { recordStageEvent, type StageActor } from "./pipeline/stageEvents";
 import { defaultPipelineId, getPipeline } from "./pipeline/pipelineRepo";
 import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./automations/nurture";
+import { emitWorkflowEvent } from "./workflows/events";
 import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
@@ -802,6 +803,14 @@ function welcomeLead(lead: Lead, actor?: StageActor): void {
   }
   enrolInCallFlow(lead);
   enrolInNurture(lead);
+  if (lead.source !== "corporate_outreach") {
+    void emitWorkflowEvent({
+      type: "lead.created",
+      leadId: lead.id,
+      source: lead.source,
+      campaign: lead.campaign,
+    });
+  }
   // Tell the team (not for a lead that came in on a message, which already
   // notified, or one a staff member typed in). Never throws.
   notifyNewLead(lead, actor);

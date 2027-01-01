@@ -10,6 +10,7 @@ import { getAppBaseUrl } from "@/lib/appUrl";
 import { dispatchDueEmailCampaigns } from "@/lib/marketing/schedule";
 import { dispatchDueScheduledPosts, failStuckPosts } from "@/lib/social/schedule";
 import { dispatchDueAutomationQueue } from "@/lib/automations/nurture";
+import { dispatchDueWorkflowRuns } from "@/lib/workflows/engine";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
 import { syncGoogleReviewsIfStale } from "@/lib/google/business";
 import { syncEmailInboxIfStale } from "@/lib/email/autoSync";
@@ -140,6 +141,11 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       summary.nurtureSent += await dispatchDueAutomationQueue(tenantId, Date.now(), baseUrl);
     } catch (err) {
       console.error(`[dispatch] tenant ${tenantId} nurture queue failed:`, err);
+    }
+    try {
+      await dispatchDueWorkflowRuns(tenantId, Date.now(), baseUrl);
+    } catch (err) {
+      console.error(`[dispatch] tenant ${tenantId} workflows failed:`, err);
     }
     // Gift vouchers bought for a date: emailed at 09:00 Irish time that day.
     // Not gated on the store flag, so a voucher already paid for is still

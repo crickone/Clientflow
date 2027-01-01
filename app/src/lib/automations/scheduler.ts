@@ -25,6 +25,9 @@ import { placesConfigured } from "@/lib/research/places";
 import { refreshTenant } from "@/lib/research/refresh";
 import { runDuePurges } from "@/lib/platform/lifecycle";
 import { recordJobRun } from "@/lib/platform/jobRuns";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { isHandledByWorkflow } from "@/lib/workflows/store";
+import { workflowRuns } from "@/lib/db/schema";
 
 function isLeapYear(y: number): boolean {
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -44,8 +47,39 @@ function birthdayMonthDays(): string[] {
 async function runBirthdayForTenant(tenantId: number): Promise<number> {
   const tdb = getTenantDbById(tenantId);
 
+  const mmdds = birthdayMonthDays();
+  const bdayClients = tdb
+    .select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, email: clients.email, dob: clients.dateOfBirth })
+    .from(clients)
+    .all()
+    .filter((c) => c.dob && c.dob.length >= 10 && mmdds.includes(c.dob.slice(5, 10)));
+
+  const todayStart = new Date();
+  todayStart.setUTCHours(0, 0, 0, 0);
+  const todayStartMs = todayStart.getTime();
+
+  // Emit into unified workflow engine (idempotent per client per day)
+  let workflowSent = 0;
+  if (bdayClients.length > 0) {
+    await runWithTenant(tenantId, async () => {
+      for (const c of bdayClients) {
+        const alreadyRun = tdb
+          .select({ id: workflowRuns.id })
+          .from(workflowRuns)
+          .where(and(eq(workflowRuns.triggerEvent, "client.birthday"), eq(workflowRuns.clientId, c.id), gte(workflowRuns.startedAt, todayStartMs)))
+          .get();
+        if (alreadyRun) continue;
+        const runs = await emitWorkflowEvent({ type: "client.birthday", clientId: c.id });
+        workflowSent += runs.length;
+      }
+    });
+  }
+
+  const handledByWf = runWithTenant(tenantId, () => isHandledByWorkflow("client_birthday"));
+  if (handledByWf) return workflowSent;
+
   const state = tdb.select().from(automationTriggers).where(eq(automationTriggers.key, "client_birthday")).get();
-  if (!state?.enabled) return 0;
+  if (!state?.enabled) return workflowSent;
 
   const saved = tdb
     .select()
@@ -58,23 +92,16 @@ async function runBirthdayForTenant(tenantId: number): Promise<number> {
       ? saved.map((m, idx) => ({ position: m.position ?? idx, channel: m.channel as Channel, subject: m.subject, template: m.template ?? "", delayValue: m.delayValue }))
       : (DEFAULT_MESSAGES["client_birthday"] ?? []).map((m, idx) => ({ position: idx, channel: m.channel, subject: m.subject, template: m.template, delayValue: m.delayValue }));
   const emailMessages = messages.filter((m) => isMessageLive(m) && m.template.trim());
-  if (emailMessages.length === 0) return 0;
+  if (emailMessages.length === 0) return workflowSent;
 
-  const mmdds = birthdayMonthDays();
-  const bdayClients = tdb
-    .select({ id: clients.id, firstName: clients.firstName, lastName: clients.lastName, email: clients.email, dob: clients.dateOfBirth })
-    .from(clients)
-    .all()
-    .filter((c) => c.email && c.dob && c.dob.length >= 10 && mmdds.includes(c.dob.slice(5, 10)));
-  if (bdayClients.length === 0) return 0;
+  const emailClients = bdayClients.filter((c) => Boolean(c.email));
+  if (emailClients.length === 0) return workflowSent;
 
   const businessName = getBusinessProfileForTenant(tenantId).businessName;
   const accent = getThemeForTenant(tenantId).accent;
-  const todayStart = new Date();
-  todayStart.setUTCHours(0, 0, 0, 0);
 
-  let sent = 0;
-  for (const c of bdayClients) {
+  let sent = workflowSent;
+  for (const c of emailClients) {
     // Per-client idempotency: skip only if we already SENT (not merely attempted)
     // a birthday email today — a failed attempt should still be retryable.
     const already = tdb

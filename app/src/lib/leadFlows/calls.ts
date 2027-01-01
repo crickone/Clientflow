@@ -27,6 +27,7 @@ import {
 import { flowNow } from "./clock";
 import { CALL_ALERT_KEY, CALL_BOOKED_FLOW, resolveColumn, type ColumnRef } from "./flowModel";
 import { startFlow } from "./runs";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { endOfLocalDay, localParts, morningOf, todayIn } from "./sendingWindow";
 import { getLeadFlowSettings } from "./settings";
 
@@ -109,6 +110,11 @@ export function scheduleCall(leadId: number, input: ScheduleCallInput, userId: n
     clearUpcomingCall(leadId, now);
     startFlow(leadId, CALL_BOOKED_FLOW, { callAt: input.at });
     const start = formatCallTime(input.at);
+    void emitWorkflowEvent({
+      type: "lead.call_booked",
+      leadId,
+      context: { eventAt: input.at, callDay: formatCallDay(input.at), callTime: start },
+    });
     const eventId = createEvent(
       {
         title: `Call: ${name}`,

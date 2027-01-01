@@ -10,6 +10,8 @@ import { recordStageEvent, type StageActor } from "./stageEvents";
 import { KEEP_ON_REPLY } from "@/lib/automationModel";
 import { alertHotLead } from "@/lib/leadFlows/alerts";
 import { applyColumnEntry } from "@/lib/leadFlows/columnEntry";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { stopWorkflowRunsForContact } from "@/lib/workflows/engine";
 import { stopFlows } from "@/lib/leadFlows/runs";
 import { runWithTenant } from "@/lib/db/tenant";
 import { purchaseCount } from "@/lib/money/purchases";
@@ -96,6 +98,13 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
       applyColumnEntry(leadId, stage, actor, { startFlow: opts.startFlow });
     } catch (err) {
       console.error(`[pipeline] follow-up flows for lead #${leadId} not updated:`, err);
+    }
+    if (opts.startFlow !== false) {
+      void emitWorkflowEvent({
+        type: "lead.stage_changed",
+        leadId,
+        stage,
+      });
     }
   }
   // A Facebook lead-ads lead entering any column: Meta is told, by its own
@@ -236,6 +245,12 @@ export function onInboundFromLead(leadId: number, reply?: LeadReply): void {
   } catch (err) {
     console.error(`[pipeline] could not stop follow-ups for lead #${leadId}:`, err);
   }
+  void emitWorkflowEvent({
+    type: "lead.replied",
+    leadId,
+    channel: reply?.channel ?? "whatsapp",
+    context: { replyText: reply?.text ?? "", replyChannel: reply?.channel ?? "whatsapp" },
+  });
   // Hot now, and only now: the assignee and the alert number are told.
   if (advanceStage(leadId, "engaged", "replied")) alertHotLead(leadId, reply?.text ?? null);
 }
@@ -332,12 +347,47 @@ export function onAppointmentBooked(clientId: number, status: string): void {
   if (status === "completed") notifyCrmStageForClient(clientId, "attended");
 }
 export function onAppointmentStatus(appointmentId: number, status: string): void {
-  if (status !== "completed" && status !== "no_show") return;
-  const appt = db.select({ clientId: schema.appointments.clientId }).from(schema.appointments).where(eq(schema.appointments.id, appointmentId)).get();
+  if (status !== "completed" && status !== "no_show" && status !== "cancelled") return;
+  const appt = db
+    .select({
+      clientId: schema.appointments.clientId,
+      date: schema.appointments.date,
+      startTime: schema.appointments.startTime,
+      therapyIds: schema.appointments.therapyIds,
+    })
+    .from(schema.appointments)
+    .where(eq(schema.appointments.id, appointmentId))
+    .get();
   if (!appt) return;
   const leadId = leadIdForClient(appt.clientId);
-  if (leadId) advanceStage(leadId, status === "completed" ? "attended" : "no_show");
-  if (status === "completed") notifyCrmStageForClient(appt.clientId, "attended");
+  if (status === "completed" || status === "no_show") {
+    if (leadId) advanceStage(leadId, status === "completed" ? "attended" : "no_show");
+    if (status === "completed") notifyCrmStageForClient(appt.clientId, "attended");
+  }
+  let therapyIds: number[] = [];
+  try {
+    const parsed = JSON.parse(appt.therapyIds || "[]");
+    if (Array.isArray(parsed)) therapyIds = parsed.map(Number).filter(Number.isFinite);
+  } catch {
+    therapyIds = [];
+  }
+  const eventType =
+    status === "completed"
+      ? "appointment.completed"
+      : status === "no_show"
+        ? "appointment.no_show"
+        : "appointment.cancelled";
+  void emitWorkflowEvent({
+    type: eventType,
+    clientId: appt.clientId,
+    leadId,
+    therapyIds,
+    context: {
+      appointmentId,
+      appointmentDay: appt.date,
+      appointmentTime: appt.startTime,
+    },
+  });
 }
 /** leadId: the card to move when the caller knows it (an online purchase); else the client's first lead. */
 export function onPaymentRecorded(clientId: number, forLeadId?: number): void {
@@ -347,6 +397,7 @@ export function onPaymentRecorded(clientId: number, forLeadId?: number): void {
   if (leadId) {
     if (paid >= 2) advanceStage(leadId, "repeat");
     else if (paid >= 1) advanceStage(leadId, "won");
+    stopWorkflowRunsForContact({ leadId }, "stopOnPurchased", "Payment recorded");
   }
   if (paid >= 1) notifyCrmStageForClient(clientId, "won", forLeadId);
   if (paid >= 2) notifyCrmStageForClient(clientId, "repeat", forLeadId);

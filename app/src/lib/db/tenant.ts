@@ -4274,6 +4274,64 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       note          TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS uq_gaa_team_sheet_slots_sheet_slot ON gaa_team_sheet_slots(team_sheet_id, slot_number);
+
+    CREATE TABLE IF NOT EXISTS workflows (
+      id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug                TEXT UNIQUE,
+      legacy_trigger_key  TEXT UNIQUE,
+      name                TEXT NOT NULL,
+      description         TEXT NOT NULL DEFAULT '',
+      status              TEXT NOT NULL DEFAULT 'draft',
+      trigger_type        TEXT NOT NULL,
+      trigger_config_json TEXT NOT NULL DEFAULT '{}',
+      steps_json          TEXT NOT NULL DEFAULT '[]',
+      settings_json       TEXT NOT NULL DEFAULT '{}',
+      webhook_token       TEXT UNIQUE,
+      template_id         TEXT,
+      created_at          INTEGER NOT NULL,
+      updated_at          INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_workflows_trigger_status ON workflows(trigger_type, status);
+
+    CREATE TABLE IF NOT EXISTS workflow_runs (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      workflow_id     INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+      status          TEXT NOT NULL DEFAULT 'active',
+      contact_type    TEXT NOT NULL DEFAULT 'external',
+      lead_id         INTEGER,
+      client_id       INTEGER,
+      contact_name    TEXT,
+      contact_email   TEXT,
+      contact_phone   TEXT,
+      trigger_event   TEXT NOT NULL,
+      current_step_id TEXT,
+      next_run_at     INTEGER,
+      context_json    TEXT NOT NULL DEFAULT '{}',
+      stop_reason     TEXT,
+      error           TEXT,
+      started_at      INTEGER NOT NULL,
+      ended_at        INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_workflow_runs_due ON workflow_runs(status, next_run_at);
+    CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow ON workflow_runs(workflow_id, started_at);
+    CREATE INDEX IF NOT EXISTS idx_workflow_runs_lead ON workflow_runs(lead_id, status);
+    CREATE INDEX IF NOT EXISTS idx_workflow_runs_client ON workflow_runs(client_id, status);
+
+    CREATE TABLE IF NOT EXISTS workflow_step_logs (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id      INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      workflow_id INTEGER NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+      step_id     TEXT NOT NULL,
+      step_type   TEXT NOT NULL,
+      step_label  TEXT NOT NULL DEFAULT '',
+      status      TEXT NOT NULL,
+      summary     TEXT NOT NULL DEFAULT '',
+      output_json TEXT,
+      error       TEXT,
+      executed_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_workflow_step_logs_run ON workflow_step_logs(run_id, executed_at);
+    CREATE INDEX IF NOT EXISTS idx_workflow_step_logs_wf_step ON workflow_step_logs(workflow_id, step_id);
   `);
 
   // Additive unified Cardio & Circuit columns for existing tenant DBs.

@@ -27,6 +27,8 @@ import { defaultMessagesFor } from "@/lib/leadFlows/presets";
 import { releaseHeldImportRows } from "@/lib/leadFlows/importedRuns";
 import { flowTenant } from "@/lib/leadFlows/tenant";
 import { listStages } from "@/lib/pipeline/stageRepo";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { isHandledByWorkflow } from "@/lib/workflows/store";
 
 const VALID_KEYS = new Set(TRIGGER_CATALOG.map((t) => t.key));
 
@@ -260,6 +262,20 @@ export async function fireTrigger(triggerKey: string, clientId: number): Promise
   try {
     if (!VALID_KEYS.has(triggerKey)) return;
     if (!ACTIVE_TRIGGER_KEYS.has(triggerKey)) return;
+
+    if (triggerKey === "new_client_created") {
+      await emitWorkflowEvent({ type: "client.created", clientId });
+    } else if (triggerKey === "client_check_in") {
+      await emitWorkflowEvent({ type: "client.checkin_submitted", clientId });
+    } else if (triggerKey === "initial_qa_form") {
+      await emitWorkflowEvent({ type: "client.initial_qa_completed", clientId });
+    } else if (triggerKey === "workout_plan_added") {
+      await emitWorkflowEvent({ type: "client.plan_assigned", clientId, planKind: "workout", context: { planKind: "workout" } });
+    } else if (triggerKey === "nutrition_plan_added") {
+      await emitWorkflowEvent({ type: "client.plan_assigned", clientId, planKind: "nutrition", context: { planKind: "nutrition" } });
+    }
+    if (isHandledByWorkflow(triggerKey)) return;
+
     const state = db.select().from(automationTriggers).where(eq(automationTriggers.key, triggerKey)).get();
     if (!state?.enabled) return;
 

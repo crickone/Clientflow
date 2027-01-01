@@ -1,9 +1,9 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, clients, leads, packages, packageTemplates } from "@/lib/db/schema";
+import { appointments, clients, leads, packages, packageTemplates, therapies } from "@/lib/db/schema";
 import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 import { packageRefusal, perSessionValue } from "@/lib/packageBalanceModel";
 import { bookedByPackage } from "@/lib/packageBalance";
@@ -13,7 +13,8 @@ import { logActivity } from "@/lib/queries";
 import { appointmentStatusDates } from "@/lib/statusDates";
 import { check } from "@/lib/scheduling/bookingRules";
 import { dayPlan } from "@/lib/scheduling/bookingRulesRepo";
-import { onAppointmentBooked } from "@/lib/pipeline/stage";
+import { onAppointmentBooked, leadIdForClient } from "@/lib/pipeline/stage";
+import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { fireTrigger } from "@/lib/automations";
 import { createPackage, expiryFromMonths } from "@/lib/packages";
 import { formatDate } from "@/lib/utils";
@@ -22,6 +23,7 @@ import { linkMatchingLeadsToClient } from "@/lib/people/linkLead";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { recordCompletedSessionRows } from "@/lib/appointments/complete";
 import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
+import { formatAppointmentDay } from "@/lib/appointments/notificationsModel";
 
 /**
  * Booking a 1:1 appointment: the one function the booking screen
@@ -421,6 +423,30 @@ export async function bookAppointment(input: BookAppointmentInput): Promise<Book
   // policy and any deposit balance line) for upcoming bookings. Fail-soft.
   if (status === "scheduled" || status === "confirmed") {
     void sendAppointmentConfirmation(apptId);
+    const apptEpochMs = Date.parse(`${input.date}T${input.startTime}:00`);
+    const therapyNames =
+      therapyIds.length > 0
+        ? db
+            .select({ id: therapies.id, name: therapies.name })
+            .from(therapies)
+            .where(inArray(therapies.id, therapyIds))
+            .all()
+            .map((t) => t.name)
+            .join(" + ")
+        : "";
+    void emitWorkflowEvent({
+      type: "appointment.booked",
+      clientId: resolvedClientId,
+      leadId: leadIdForClient(resolvedClientId),
+      therapyIds,
+      context: {
+        appointmentId: apptId,
+        eventAt: Number.isFinite(apptEpochMs) ? apptEpochMs : null,
+        treatment: therapyNames || "Appointment",
+        appointmentDay: formatAppointmentDay(input.date),
+        appointmentTime: input.startTime,
+      },
+    });
   }
 
   // If the booking was created already marked completed (e.g. logging a past

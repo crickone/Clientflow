@@ -28,6 +28,7 @@ const PUBLIC_API_PREFIXES = [
   "/api/email-media/", // signed public clinic/brand photos embedded in delivered editorial emails (HMAC-verified inside handler)
   "/api/version", // which deployment is live (not sensitive): open pages notice an update
   "/api/whatsapp/webhook",
+  "/api/webhooks/workflows/", // public inbound workflow webhooks (Zapier/Make/Typeform) — per-workflow secret token verified inside handler
   "/api/mailgun/webhook", // Mailgun delivery/engagement webhook — server-to-server, HMAC-signature-verified inside the route handler
   "/api/integrations/facebook/leadgen", // Facebook leadgen webhook — server-to-server, X-Hub-Signature-256-verified inside the route handler
   "/api/integrations/meta/data-deletion", // Meta data deletion callback: signed_request-verified inside the route handler
