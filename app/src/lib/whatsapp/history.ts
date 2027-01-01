@@ -169,10 +169,24 @@ export async function backfillWhatsAppHistory(opts: { gapMs?: number } = {}): Pr
         .all()
         .map((r) => [r.id, Number(r.at)]),
     );
+    // Pre-index normalized phones that exist in clients or leads so unknown
+    // WhatsApp contacts skip recordForPhone() in O(1) instead of scanning both tables.
+    const knownPhones = new Set<string>();
+    for (const c of db.select({ phone: schema.clients.phone }).from(schema.clients).where(isNotNull(schema.clients.phone)).all()) {
+      const p = normalizePhone(c.phone);
+      if (p) knownPhones.add(p);
+    }
+    for (const l of db.select({ phone: schema.leads.phone }).from(schema.leads).where(isNotNull(schema.leads.phone)).all()) {
+      const p = normalizePhone(l.phone);
+      if (p) knownPhones.add(p);
+    }
+
     let checked = 0;
     let added = 0;
     let records = 0;
     for (const chat of chats) {
+      const norm = normalizePhone(chat.phone);
+      if (!norm || !knownPhones.has(norm)) continue;
       const owner = recordForPhone(chat.phone);
       if (!owner) continue;
       // The newest WhatsApp message on any of the person's records.

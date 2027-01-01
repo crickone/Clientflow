@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -46,20 +47,19 @@ export function firstContactAt(leadId: number): number | null {
   return row?.at == null ? null : Number(row.at);
 }
 
-/** Lead id to first contact (epoch ms), for every lead that has been contacted. One query. */
-export function firstContactTimes(): Map<number, number> {
-  const rows = db.all<{ id: number; at: number | null }>(sql`SELECT "leads"."id" AS id, ${firstContactSql()} AS at FROM leads`);
+/** Lead id to first contact (epoch ms), for contacted leads (optionally scoped to one board). One query. */
+export function firstContactTimes(opts?: { pipelineId?: number }): Map<number, number> {
+  const whereSql =
+    opts?.pipelineId != null
+      ? sql`WHERE "leads"."inbox_only" = 0 AND "leads"."pipeline_id" = ${opts.pipelineId}`
+      : sql``;
+  const rows = db.all<{ id: number; at: number | null }>(
+    sql`SELECT "leads"."id" AS id, ${firstContactSql()} AS at FROM leads ${whereSql}`,
+  );
   return new Map(rows.filter((r) => r.at != null).map((r) => [Number(r.id), Number(r.at)]));
 }
 
-/**
- * Waiting leads in a board's entry column (where fresh leads land, each
- * board's own: stageRepo.entryStageIds, so a board whose first column has no
- * 'new' role still counts), on the board (not Inbox-only). With
- * `createdBeforeMs`, only those that came in before it (the SLA count).
- * Equals the entry-column cards of the board that model.isWaiting marks.
- */
-export function countWaitingLeads(opts: { createdBeforeMs?: number } = {}): number {
+const countWaitingLeadsCached = cache((createdBeforeMs: number | null): number => {
   const entryIds = entryStageIds();
   if (entryIds.length === 0) return 0;
   const row = db
@@ -69,10 +69,14 @@ export function countWaitingLeads(opts: { createdBeforeMs?: number } = {}): numb
       and(
         eq(leads.inboxOnly, false),
         inArray(leads.stageId, entryIds),
-        opts.createdBeforeMs == null ? undefined : lt(leads.createdAt, new Date(opts.createdBeforeMs)),
+        createdBeforeMs == null ? undefined : lt(leads.createdAt, new Date(createdBeforeMs)),
         ...waitingConditions(leadFiguresSince()),
       ),
     )
     .get();
   return Number(row?.n ?? 0);
+});
+
+export function countWaitingLeads(opts: { createdBeforeMs?: number } = {}): number {
+  return countWaitingLeadsCached(opts.createdBeforeMs ?? null);
 }

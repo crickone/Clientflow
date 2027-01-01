@@ -69,8 +69,10 @@ function logLapseError(err: unknown): void {
  * backup scheduler).
  */
 export function scheduleDailyLapse(): void {
-  if (armed) return;
+  const g = globalThis as { __adonisLapseScheduler?: boolean };
+  if (armed || g.__adonisLapseScheduler) return;
   armed = true;
+  g.__adonisLapseScheduler = true;
 
   const armNext = () => {
     const now = new Date();

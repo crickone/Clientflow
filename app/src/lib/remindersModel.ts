@@ -11,10 +11,20 @@
  */
 
 const TZ = "Europe/Dublin";
+const DUBLIN_HOUR_FMT = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: TZ });
+const DUBLIN_FULL_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TZ,
+  hour12: false,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 /** The Irish hour (0-23) at a moment. */
 export function dublinHour(ms: number): number {
-  return Number(new Date(ms).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: TZ })) % 24;
+  return Number(DUBLIN_HOUR_FMT.format(ms)) % 24;
 }
 
 /** The moment an Irish wall-clock date and time happens. */
@@ -23,7 +33,7 @@ export function dublinToMs(date: string, time: string): number {
   const [hh, mm] = time.split(":").map(Number);
   const guess = Date.UTC(y, m - 1, d, hh, mm);
   // Ireland is UTC+0 or UTC+1: read the offset at that moment and correct.
-  const shown = new Date(guess).toLocaleString("en-GB", { timeZone: TZ, hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const shown = DUBLIN_FULL_FMT.format(guess);
   const [dp, tp] = shown.split(", ");
   const [sd, sm, sy] = dp.split("/").map(Number);
   const [sh, smin] = tp.split(":").map(Number);

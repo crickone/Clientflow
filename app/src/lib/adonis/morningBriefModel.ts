@@ -1,20 +1,30 @@
 import type { TodayCounts } from "./todayModel";
 
+const dateTimeFmtCache = new Map<string, Intl.DateTimeFormat>();
+
+function getDateTimeFmt(timeZone: string): Intl.DateTimeFormat {
+  let fmt = dateTimeFmtCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    if (dateTimeFmtCache.size < 64) dateTimeFmtCache.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
 /** Return local YYYY-MM-DD and HH:MM in the specified IANA timezone. */
 export function localDateAndTime(
   nowMs: number,
   timeZone = "Europe/Dublin",
 ): { dateIso: string; hm: string } {
-  const dt = new Date(nowMs);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(dt);
+  const parts = getDateTimeFmt(timeZone).formatToParts(new Date(nowMs));
 
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   const hour = get("hour") === "24" ? "00" : get("hour");

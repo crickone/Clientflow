@@ -378,74 +378,115 @@ export async function syncGmailInbox(
     );
 
     let synced = 0;
-    for (const result of fetched) {
-      if (!result.ok) continue; // best-effort: one bad fetch doesn't break the sync
-      const r = result.value;
+    const inboundHooks: Array<{
+      messageKey: string;
+      threadKey: string;
+      fromEmail: string | null;
+      fromName: string | null;
+      subject: string | null;
+      snippet: string | null;
+      clientId: number | null;
+      isRead: boolean;
+      at: Date | null;
+      autoReply: boolean;
+    }> = [];
 
-      if (r.kind === "existing") {
-        // F6: reconcile local read-state against Gmail's current labels —
-        // both directions (read -> unread and unread -> read).
-        const isRead = isMessageRead(r.labelIds);
-        const prior = existingByGmailId.get(r.gmailMessageId);
-        if (prior && prior.isRead !== isRead) {
-          db.update(emailMessages)
-            .set({ isRead })
-            .where(eq(emailMessages.gmailMessageId, r.gmailMessageId))
-            .run();
+    db.transaction((tx) => {
+      for (const result of fetched) {
+        if (!result.ok) continue; // best-effort: one bad fetch doesn't break the sync
+        const r = result.value;
+
+        if (r.kind === "existing") {
+          // F6: reconcile local read-state against Gmail's current labels —
+          // both directions (read -> unread and unread -> read).
+          const isRead = isMessageRead(r.labelIds);
+          const prior = existingByGmailId.get(r.gmailMessageId);
+          if (prior && prior.isRead !== isRead) {
+            tx.update(emailMessages)
+              .set({ isRead })
+              .where(eq(emailMessages.gmailMessageId, r.gmailMessageId))
+              .run();
+          }
+          continue;
         }
-        continue;
+
+        const msg = r.msg;
+        const headers = msg.payload?.headers;
+        const from = parseAddress(headerVal(headers, "From"));
+        const to = parseAddress(headerVal(headers, "To"));
+        const direction: "in" | "out" = msg.labelIds?.includes("SENT") ? "out" : "in";
+        const counterparty = direction === "out" ? to.email : from.email;
+        const clientId = clientByEmail.get(counterparty) ?? null;
+        const { html, text } = extractBody(msg.payload);
+        const hasUnsub =
+          (html ? html.toLowerCase().includes("unsubscribe") : false) ||
+          (text ? text.toLowerCase().includes("unsubscribe") : false)
+            ? 1
+            : 0;
+        const subject = headerVal(headers, "Subject") || null;
+        const at = msg.internalDate ? new Date(Number(msg.internalDate)) : null;
+        const isRead = isMessageRead(msg.labelIds);
+
+        tx.insert(emailMessages)
+          .values({
+            gmailMessageId: msg.id,
+            gmailThreadId: msg.threadId,
+            direction,
+            fromEmail: from.email || null,
+            fromName: from.name || null,
+            toEmail: to.email || null,
+            subject,
+            snippet: msg.snippet ?? null,
+            bodyHtml: html || null,
+            bodyText: text || null,
+            clientId,
+            internalDate: at,
+            isRead,
+            hasUnsubscribe: hasUnsub,
+          })
+          .run();
+        synced++;
+        if (direction === "in") {
+          const autoReply = isAutoReply(
+            Object.fromEntries((headers ?? []).map((h) => [h.name, h.value])),
+            subject ?? undefined,
+          );
+          inboundHooks.push({
+            messageKey: msg.id,
+            threadKey: msg.threadId || msg.id,
+            fromEmail: from.email || null,
+            fromName: from.name || null,
+            subject,
+            snippet: msg.snippet ?? null,
+            clientId,
+            isRead,
+            at,
+            autoReply,
+          });
+        }
       }
+    });
 
-      const msg = r.msg;
-      const headers = msg.payload?.headers;
-      const from = parseAddress(headerVal(headers, "From"));
-      const to = parseAddress(headerVal(headers, "To"));
-      const direction: "in" | "out" = msg.labelIds?.includes("SENT") ? "out" : "in";
-      const counterparty = direction === "out" ? to.email : from.email;
-      const clientId = clientByEmail.get(counterparty) ?? null;
-      const { html, text } = extractBody(msg.payload);
-
-      db.insert(emailMessages)
-        .values({
-          gmailMessageId: msg.id,
-          gmailThreadId: msg.threadId,
-          direction,
-          fromEmail: from.email || null,
-          fromName: from.name || null,
-          toEmail: to.email || null,
-          subject: headerVal(headers, "Subject") || null,
-          snippet: msg.snippet ?? null,
-          bodyHtml: html || null,
-          bodyText: text || null,
-          clientId,
-          internalDate: msg.internalDate ? new Date(Number(msg.internalDate)) : null,
-          isRead: isMessageRead(msg.labelIds),
-        })
-        .run();
-      synced++;
+    for (const h of inboundHooks) {
       // New mail from a client or lead, unread and recent (never a first
       // sync of old mail): tell the team. Never throws.
-      if (direction === "in") {
-        notifyInboundEmail(tenantId, {
-          messageKey: msg.id,
-          threadKey: msg.threadId || msg.id,
-          fromEmail: from.email || null,
-          fromName: from.name || null,
-          subject: headerVal(headers, "Subject") || null,
-          snippet: msg.snippet ?? null,
-          clientId,
-          isRead: isMessageRead(msg.labelIds),
-          at: msg.internalDate ? new Date(Number(msg.internalDate)) : null,
-        });
-        // A reply from a lead stops their follow-ups (lib/pipeline/stage.ts). Loaded
-        // here: the stage writer reaches email, which reaches this file.
-        // An out-of-office or other auto-reply is not a person answering: skipped.
-        const autoReply = isAutoReply(Object.fromEntries((headers ?? []).map((h) => [h.name, h.value])), headerVal(headers, "Subject"));
-        if (!autoReply) {
-          void import("@/lib/pipeline/stage")
-            .then((m) => m.onLeadEmailReply(tenantId, from.email || null, msg.internalDate ? new Date(Number(msg.internalDate)) : null, msg.snippet ?? null))
-            .catch((err) => console.error("[gmail] lead reply hook failed:", err));
-        }
+      notifyInboundEmail(tenantId, {
+        messageKey: h.messageKey,
+        threadKey: h.threadKey,
+        fromEmail: h.fromEmail,
+        fromName: h.fromName,
+        subject: h.subject,
+        snippet: h.snippet,
+        clientId: h.clientId,
+        isRead: h.isRead,
+        at: h.at,
+      });
+      // A reply from a lead stops their follow-ups (lib/pipeline/stage.ts).
+      // An out-of-office or other auto-reply is not a person answering: skipped.
+      if (!h.autoReply) {
+        void import("@/lib/pipeline/stage")
+          .then((m) => m.onLeadEmailReply(tenantId, h.fromEmail, h.at, h.snippet))
+          .catch((err) => console.error("[gmail] lead reply hook failed:", err));
       }
     }
 

@@ -140,7 +140,12 @@ function safeVenueType(tenantId: number): string | null {
 
 type Enrichment = Pick<FleetTenantRow, "setup" | "risk" | "stage" | "members" | "riskReason" | "lastLoginAt">;
 const ENRICH_TTL_MS = 5 * 60 * 1000;
-const enrichCache = new Map<number, { at: number; key: string; value: Enrichment }>();
+const gFleet = globalThis as unknown as {
+  __adonisFleetEnrichCache?: Map<number, { at: number; key: string; value: Enrichment }>;
+};
+const enrichCache =
+  gFleet.__adonisFleetEnrichCache ??
+  (gFleet.__adonisFleetEnrichCache = new Map<number, { at: number; key: string; value: Enrichment }>());
 
 /** Drop one business's cached setup/risk/stage so the next list read recomputes it. */
 export function invalidateFleetEnrichment(tenantId: number): void {

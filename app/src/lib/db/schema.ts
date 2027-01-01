@@ -56,6 +56,9 @@ export const emailMessages = sqliteTable(
     clientId: integer("client_id"),
     internalDate: integer("internal_date", { mode: "timestamp_ms" }),
     isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    // Precomputed bulk-mail flag (1 if body_html or body_text contains "unsubscribe"),
+    // so inbox badge / list queries never scan multi-MB HTML overflow pages.
+    hasUnsubscribe: integer("has_unsubscribe"),
     // Files sent with an outbound email: JSON array of lib/inbox/mediaModel
     // MessageMedia, null when there are none.
     media: text("media"),

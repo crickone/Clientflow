@@ -1,6 +1,6 @@
 import "server-only";
 
-import { desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { emailMessages } from "@/lib/db/schema";
@@ -83,9 +83,9 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
     clientId: emailMessages.clientId,
     at: emailMessages.internalDate,
     isRead: emailMessages.isRead,
-    // Bulk mail carries an unsubscribe link; checked in SQL so no body
-    // ever leaves the database for the list.
-    hasUnsubscribe: sql<number>`(instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0)`,
+    // Bulk mail carries an unsubscribe link; precomputed at ingest into
+    // `has_unsubscribe`, falling back to body inspection only for NULL rows.
+    hasUnsubscribe: sql<number>`CASE WHEN ${emailMessages.hasUnsubscribe} IS NOT NULL THEN ${emailMessages.hasUnsubscribe} ELSE (instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0) END`,
   };
 
   // Fetch recent inbound and outbound rows separately so automated outbound
@@ -184,20 +184,82 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
  * unread thread leaves the database, so the nav badge never loads the list.
  */
 export function countUnreadEmailThreads(): number {
-  const thread = sql.raw("coalesce(gmail_thread_id, 'm' || id)");
-  const rows = db.all<{ fromEmail: string | null; fromName: string | null; hasUnsubscribe: number }>(sql`
-    WITH latest AS (
-      SELECT id, row_number() OVER (PARTITION BY ${thread} ORDER BY internal_date DESC) AS rn
-      FROM email_messages
-      WHERE direction = 'in'
-        AND ${thread} IN (SELECT ${thread} FROM email_messages WHERE direction = 'in' AND is_read = 0)
-    )
-    SELECT e.from_email AS fromEmail, e.from_name AS fromName,
-      (instr(lower(coalesce(e.body_html, '')), 'unsubscribe') > 0 or instr(lower(coalesce(e.body_text, '')), 'unsubscribe') > 0) AS hasUnsubscribe
-    FROM latest l JOIN email_messages e ON e.id = l.id
-    WHERE l.rn = 1
-  `);
-  return rows.filter((r) => inUnreadView({ unread: true, bucket: inboundEmailBucket(r) })).length;
+  const hasUnsubSql = sql<number>`CASE WHEN ${emailMessages.hasUnsubscribe} IS NOT NULL THEN ${emailMessages.hasUnsubscribe} ELSE (instr(lower(coalesce(${emailMessages.bodyHtml}, '')), 'unsubscribe') > 0 or instr(lower(coalesce(${emailMessages.bodyText}, '')), 'unsubscribe') > 0) END`;
+
+  // Indexed lookup via idx_email_messages_dir_read (direction = 'in' AND is_read = 0).
+  const unreadRows = db
+    .select({
+      id: emailMessages.id,
+      threadId: emailMessages.gmailThreadId,
+      fromEmail: emailMessages.fromEmail,
+      fromName: emailMessages.fromName,
+      internalDate: emailMessages.internalDate,
+      hasUnsubscribe: hasUnsubSql,
+    })
+    .from(emailMessages)
+    .where(and(eq(emailMessages.direction, "in"), eq(emailMessages.isRead, false)))
+    .all();
+
+  if (unreadRows.length === 0) return 0;
+
+  // Standalone messages (no thread id) are their own 1-message thread;
+  // threaded messages look up their latest inbound via idx_email_messages_thread.
+  const latestByThread = new Map<
+    string,
+    { fromEmail: string | null; fromName: string | null; hasUnsubscribe: number; at: number }
+  >();
+  const threadIds = new Set<string>();
+
+  for (const r of unreadRows) {
+    if (!r.threadId) {
+      latestByThread.set(`m${r.id}`, {
+        fromEmail: r.fromEmail,
+        fromName: r.fromName,
+        hasUnsubscribe: Number(r.hasUnsubscribe),
+        at: r.internalDate?.getTime() ?? 0,
+      });
+    } else {
+      threadIds.add(r.threadId);
+    }
+  }
+
+  if (threadIds.size > 0) {
+    const ids = [...threadIds];
+    // Chunk IN (...) safely below SQLite's bind parameter limit.
+    for (let i = 0; i < ids.length; i += 400) {
+      const slice = ids.slice(i, i + 400);
+      const threadMsgs = db
+        .select({
+          threadId: emailMessages.gmailThreadId,
+          fromEmail: emailMessages.fromEmail,
+          fromName: emailMessages.fromName,
+          internalDate: emailMessages.internalDate,
+          hasUnsubscribe: hasUnsubSql,
+        })
+        .from(emailMessages)
+        .where(and(eq(emailMessages.direction, "in"), inArray(emailMessages.gmailThreadId, slice)))
+        .all();
+      for (const m of threadMsgs) {
+        if (!m.threadId) continue;
+        const at = m.internalDate?.getTime() ?? 0;
+        const cur = latestByThread.get(m.threadId);
+        if (!cur || at > cur.at) {
+          latestByThread.set(m.threadId, {
+            fromEmail: m.fromEmail,
+            fromName: m.fromName,
+            hasUnsubscribe: Number(m.hasUnsubscribe),
+            at,
+          });
+        }
+      }
+    }
+  }
+
+  let count = 0;
+  for (const r of latestByThread.values()) {
+    if (inUnreadView({ unread: true, bucket: inboundEmailBucket(r) })) count++;
+  }
+  return count;
 }
 
 function sentLogItems(): InboxItem[] {

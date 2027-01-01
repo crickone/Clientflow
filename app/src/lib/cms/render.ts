@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import type { Metadata } from "next";
 import { and, eq } from "drizzle-orm";
 
@@ -42,32 +43,43 @@ function pathFromSlug(slug?: string[]): string {
   return "/" + slug.map((s) => decodeURIComponent(s)).join("/");
 }
 
+const resolvePageContextCached = cache(
+  (siteSlug: string, slugKey: string, siteParam: string | undefined, preview: string | undefined): PageContext | null => {
+    const host = siteRequestHost();
+    const resolved = resolvePublicSite({
+      host,
+      siteParam: siteParam ?? siteSlug,
+    });
+    if (!resolved) return null;
+
+    const path = slugKey;
+    const page =
+      getPublishedPageByPath(resolved.db, resolved.site.id, path) ??
+      (preview === "1" ? draftPageForPreview(resolved, path) : null);
+    if (!page) return null;
+
+    const ctx: RenderCtx = {
+      db: resolved.db,
+      tenantId: resolved.tenantId,
+      siteId: resolved.site.id,
+      siteSlug: resolved.site.slug,
+      pageId: page.id,
+      onOwnDomain: resolved.resolvedVia === "host",
+    };
+    return { resolved, page, ctx, template: getTemplate(page.templateId), host, path };
+  },
+);
+
 export function resolvePageContext(
   params: { siteSlug: string; slug?: string[] },
   searchParams: { site?: string; preview?: string },
 ): PageContext | null {
-  const host = siteRequestHost();
-  const resolved = resolvePublicSite({
-    host,
-    siteParam: searchParams.site ?? params.siteSlug,
-  });
-  if (!resolved) return null;
-
-  const path = pathFromSlug(params.slug);
-  const page =
-    getPublishedPageByPath(resolved.db, resolved.site.id, path) ??
-    (searchParams.preview === "1" ? draftPageForPreview(resolved, path) : null);
-  if (!page) return null;
-
-  const ctx: RenderCtx = {
-    db: resolved.db,
-    tenantId: resolved.tenantId,
-    siteId: resolved.site.id,
-    siteSlug: resolved.site.slug,
-    pageId: page.id,
-    onOwnDomain: resolved.resolvedVia === "host",
-  };
-  return { resolved, page, ctx, template: getTemplate(page.templateId), host, path };
+  return resolvePageContextCached(
+    params.siteSlug,
+    pathFromSlug(params.slug),
+    searchParams.site,
+    searchParams.preview,
+  );
 }
 
 

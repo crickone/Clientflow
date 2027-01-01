@@ -117,10 +117,12 @@ async function tick(): Promise<void> {
  * process is still warming up.
  */
 export function startVoiceDialler(): void {
-  if (started) return;
+  const g = globalThis as { __adonisVoiceDialler?: boolean };
+  if (started || g.__adonisVoiceDialler) return;
   started = true;
-  setTimeout(() => void tick(), 90_000);
-  setInterval(() => void tick(), TICK_MS);
+  g.__adonisVoiceDialler = true;
+  setTimeout(() => void tick(), 90_000).unref();
+  setInterval(() => void tick(), TICK_MS).unref();
 }
 
 if (process.env.NEXT_PHASE !== "phase-production-build") {

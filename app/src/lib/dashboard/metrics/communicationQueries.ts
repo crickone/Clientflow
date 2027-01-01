@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
@@ -34,12 +35,12 @@ export function countUnreadInbox(opts: { twoWayEmail: boolean }): { emails: numb
   return { emails, chats, total: emails + chats };
 }
 
-/** The dashboard's "Unread messages" and the Inbox nav badge, for this tenant. */
-export function unreadMessages(tenantId: number): { emails: number; chats: number; total: number } {
+/** The dashboard's "Unread messages" and the Inbox nav badge, memoized per render. */
+export const unreadMessages = cache((tenantId: number): { emails: number; chats: number; total: number } => {
   // Same test as the Inbox page: Gmail or IMAP connected means two-way email.
   const twoWayEmail = !!(getGmailConnection(tenantId) ?? getImapConnection(tenantId));
   return countUnreadInbox({ twoWayEmail });
-}
+});
 
 /**
  * Every real message (lead, client and Gmail) with a time in [fromMs, toMs).

@@ -32,9 +32,14 @@ const CONTROL_PATH = path.join(DATA_DIR, "control.db");
 // fresh control.db (SQLITE_BUSY). Deferring the open until first real use means
 // importing the module never touches disk — queries only ever run inside request
 // handlers (runtime), never during the build.
-let _control: BetterSqlite3 | null = null;
+const gControl = globalThis as unknown as {
+  __adonisControlSqlite?: BetterSqlite3 | null;
+  __adonisControlTokensHashed?: boolean;
+  __adonisControlBootMigrated?: boolean;
+};
+
 function rawControl(): BetterSqlite3 {
-  if (_control) return _control;
+  if (gControl.__adonisControlSqlite) return gControl.__adonisControlSqlite;
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   const sqlite = new Database(CONTROL_PATH);
   // busy_timeout already exceeds the brief's suggested 5000ms floor (Batch 6a,
@@ -59,8 +64,12 @@ function rawControl(): BetterSqlite3 {
   if (process.env.NEXT_PHASE !== "phase-production-build") {
     sqlite.pragma("journal_mode = WAL");
   }
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("temp_store = MEMORY");
+  sqlite.pragma("cache_size = -16000");
+  sqlite.pragma("mmap_size = 134217728");
   sqlite.pragma("foreign_keys = ON");
-  _control = sqlite; // set first so ensureControlTables' proxy resolves to it
+  gControl.__adonisControlSqlite = sqlite; // set first so ensureControlTables' proxy resolves to it
   ensureControlTables();
   // Batch 6b (improvement-plan-2026-08.md Theme E1): versioned migrations for
   // schema EVOLUTION (non-additive changes), run after the additive
@@ -1219,6 +1228,8 @@ export function ensureControlTables() {
       done_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_meta_lead_queue_due ON meta_lead_queue(status, next_attempt_at);
+    CREATE INDEX IF NOT EXISTS idx_meta_lead_queue_tenant ON meta_lead_queue(tenant_id, status);
+    CREATE INDEX IF NOT EXISTS idx_facebook_pages_tenant ON facebook_pages(tenant_id);
     -- Meta Conversions API events waiting to be sent (lib/facebook/capi.ts).
     -- event_key makes each event go once however often it is queued. payload
     -- holds the event with personal data already hashed, and is cleared once
@@ -1574,10 +1585,13 @@ export function hashStoredTokens(): number {
   })();
   return total;
 }
-try {
-  hashStoredTokens();
-} catch (err) {
-  console.error("[control] token hashing migration failed:", err);
+if (process.env.NEXT_PHASE !== "phase-production-build" && !gControl.__adonisControlTokensHashed) {
+  gControl.__adonisControlTokensHashed = true;
+  try {
+    hashStoredTokens();
+  } catch (err) {
+    console.error("[control] token hashing migration failed:", err);
+  }
 }
 
 /**
@@ -1602,6 +1616,7 @@ export const CLIENT_SESSION_COOKIE = "cf_client_session";
 // touches control.db, not the `db` proxy / index.ts). Skipped during
 // `next build` (route imports would otherwise run it at build time). migrate.ts
 // uses controlSqlite via a deferred call, so this import is cycle-safe.
-if (process.env.NEXT_PHASE !== "phase-production-build") {
+if (process.env.NEXT_PHASE !== "phase-production-build" && !gControl.__adonisControlBootMigrated) {
+  gControl.__adonisControlBootMigrated = true;
   runBootMigration();
 }

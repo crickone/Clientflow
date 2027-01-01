@@ -180,9 +180,10 @@ export function PipelineBoard({
   }
 
   // Live-ish clock + auto-move visibility: re-tick `now` and pull fresh server
-  // data every 30s and whenever the tab regains focus.
+  // data every 30s only while the tab is visible and not mid-drag, plus on focus.
   useEffect(() => {
     const tick = () => {
+      if (document.visibilityState !== "visible" || draggingRef.current) return;
       setNow(Date.now());
       router.refresh();
     };

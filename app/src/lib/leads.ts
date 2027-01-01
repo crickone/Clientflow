@@ -1005,8 +1005,15 @@ export function setLeadMessageStatus(
  */
 export function findLeadByPhone(normalized: string): Lead | undefined {
   if (!normalized) return undefined;
-  const rows = db.select().from(leads).where(sql`${leads.phone} IS NOT NULL`).orderBy(leads.inboxOnly, desc(leads.id)).all();
-  return rows.find((l) => normalizePhone(l.phone) === normalized);
+  const rows = db
+    .select({ id: leads.id, phone: leads.phone })
+    .from(leads)
+    .where(sql`${leads.phone} IS NOT NULL`)
+    .orderBy(leads.inboxOnly, desc(leads.id))
+    .all();
+  const hit = rows.find((l) => normalizePhone(l.phone) === normalized);
+  if (!hit) return undefined;
+  return db.select().from(leads).where(eq(leads.id, hit.id)).get();
 }
 
 export function setLeadStatus(id: number, status: LeadStatus) {
@@ -1067,7 +1074,7 @@ export type LeadWithSla = Lead & {
  * stage_id. Ordered newest-first; the board buckets by stage client-side.
  */
 export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
-  const firstContact = firstContactTimes();
+  const firstContact = firstContactTimes(pipelineId != null ? { pipelineId } : undefined);
   const since = leadFiguresSince();
   const rows = db
     .select({
@@ -1082,6 +1089,10 @@ export function listLeadsForBoard(pipelineId?: number): LeadWithSla[] {
 
   return rows.map((r) => ({
     ...r.lead,
+    // Raw webhook JSON and arrival payloads are only read on /leads/[id];
+    // omitting them here keeps the /leads board RSC payload lean.
+    rawPayload: null,
+    arrival: null,
     firstContactAt: firstContact.get(r.lead.id) ?? null,
     ...(isBeforeFigures(r.lead.createdAt.getTime(), since) ? { beforeFigures: true } : {}),
     stage: r.sId != null ? { id: r.sId, name: r.sName!, colour: r.sColour!, position: r.sPos!, role: (r.sRole as StageRole | null) } : null,

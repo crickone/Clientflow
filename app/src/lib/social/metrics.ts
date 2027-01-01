@@ -37,7 +37,12 @@ export interface SocialAccounts {
 }
 
 const TTL_MS = 10 * 60 * 1000;
-const cache = new Map<string, { at: number; value: unknown }>();
+const gMetrics = globalThis as unknown as {
+  __adonisSocialMetricsCache?: Map<string, { at: number; value: unknown }>;
+};
+const cache =
+  gMetrics.__adonisSocialMetricsCache ??
+  (gMetrics.__adonisSocialMetricsCache = new Map<string, { at: number; value: unknown }>());
 
 async function memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
@@ -66,9 +71,9 @@ export function hasSocialConnection(tenantId: number): boolean {
 }
 
 export async function getSocialAccounts(tenantId: number): Promise<SocialAccounts> {
-  const p = page(tenantId);
-  if (!p) return { facebook: null, instagram: null };
   return memo(`${tenantId}:accounts`, async () => {
+    const p = page(tenantId);
+    if (!p) return { facebook: null, instagram: null };
     const fb = await get<{ name?: string; followers_count?: number; fan_count?: number }>(p.pageId, p.pageAccessToken, { fields: "name,followers_count,fan_count" });
     let instagram: SocialAccounts["instagram"] = null;
     if (p.igUserId) {
@@ -86,9 +91,9 @@ type Count = { summary?: { total_count?: number } };
 
 /** Posts from both accounts published in [fromMs, toMs), newest first (capped at 100 per account). */
 export async function getSocialPosts(tenantId: number, fromMs: number, toMs: number): Promise<SocialPost[]> {
-  const p = page(tenantId);
-  if (!p) return [];
   return memo(`${tenantId}:posts:${fromMs}:${toMs}`, async () => {
+    const p = page(tenantId);
+    if (!p) return [];
     const since = String(Math.floor(fromMs / 1000));
     const until = String(Math.floor(toMs / 1000));
     const out: SocialPost[] = [];
@@ -156,9 +161,9 @@ async function sumInsight(objectId: string, token: string, metric: string, fromM
 }
 
 export async function getReach(tenantId: number, fromMs: number, toMs: number): Promise<ReachSummary> {
-  const p = page(tenantId);
-  if (!p) return { instagramReach: null, instagramProfileViews: null, instagramViews: null, facebookViews: null };
   return memo(`${tenantId}:reach:${fromMs}:${toMs}`, async () => {
+    const p = page(tenantId);
+    if (!p) return { instagramReach: null, instagramProfileViews: null, instagramViews: null, facebookViews: null };
     const [instagramReach, instagramProfileViews, instagramViews, facebookViews] = await Promise.all([
       p.igUserId ? sumInsight(p.igUserId, p.pageAccessToken, "reach", fromMs, toMs, { metric_type: "total_value" }) : Promise.resolve(null),
       p.igUserId ? sumInsight(p.igUserId, p.pageAccessToken, "profile_views", fromMs, toMs, { metric_type: "total_value" }) : Promise.resolve(null),

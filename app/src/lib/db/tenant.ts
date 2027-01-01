@@ -36,12 +36,20 @@ interface TenantConn {
 
 const DATA_DIR = path.join(process.cwd(), "data");
 
-// Process-level connection cache, keyed by db_file. better-sqlite3 connections
-// are long-lived; one per tenant file for the life of the server. Iteration
-// order doubles as LRU order: openTenantDb() re-inserts a key on every cache
-// HIT (delete + set moves it to the end), so the Map's insertion order is
-// always least-recently-used → most-recently-used. See MAX_CACHED_CONNS below.
-const connCache = new Map<string, TenantConn>();
+// Process-level connection cache, keyed by db_file, anchored on globalThis so
+// Next.js RSC and Route Handler chunks share one SQLite handle per tenant.
+const gTenant = globalThis as unknown as {
+  __adonisTenantConnCache?: Map<string, TenantConn>;
+  __adonisTenantContext?: AsyncLocalStorage<number>;
+  __adonisTenantFileById?: Map<number, { dbFile: string; at: number }>;
+};
+const connCache =
+  gTenant.__adonisTenantConnCache ??
+  (gTenant.__adonisTenantConnCache = new Map<string, TenantConn>());
+const tenantFileById =
+  gTenant.__adonisTenantFileById ??
+  (gTenant.__adonisTenantFileById = new Map<number, { dbFile: string; at: number }>());
+const TENANT_FILE_TTL_MS = 30_000;
 
 // LRU cap on connCache (Batch 6a — improvement-plan-2026-08.md Theme E5).
 // Unbounded growth was fine at today's scale (2 tenants) but not forever —
@@ -71,7 +79,9 @@ export function pickLruEviction(keysLruToMru: readonly string[], cap: number): s
 // such a job in `runWithTenant(tenantId, …)` (capturing the id while still in
 // the request) and every `db` access inside it — and everything it calls —
 // resolves to that tenant instead.
-const tenantContext = new AsyncLocalStorage<number>();
+const tenantContext =
+  gTenant.__adonisTenantContext ??
+  (gTenant.__adonisTenantContext = new AsyncLocalStorage<number>());
 
 /** Bind a callback (typically a detached job) to an explicit tenant. */
 export function runWithTenant<T>(tenantId: number, fn: () => T): T {
@@ -100,11 +110,11 @@ function resolveDbPath(dbFile: string): string {
 export function openTenantDb(dbFile: string): TenantConn {
   const existing = connCache.get(dbFile);
   if (existing) {
-    // Mark most-recently-used: delete + re-insert moves this key to the END
-    // of the Map's iteration order, which pickLruEviction relies on below to
-    // find the LEAST-recently-used key (index 0) in O(1) amortised work.
-    connCache.delete(dbFile);
-    connCache.set(dbFile, existing);
+    // Only churn Map order when we have multiple cached handles and this one isn't already MRU.
+    if (connCache.size > 1) {
+      connCache.delete(dbFile);
+      connCache.set(dbFile, existing);
+    }
     return existing;
   }
 
@@ -126,6 +136,10 @@ export function openTenantDb(dbFile: string): TenantConn {
   if (process.env.NEXT_PHASE !== "phase-production-build") {
     sqlite.pragma("journal_mode = WAL");
   }
+  sqlite.pragma("synchronous = NORMAL");
+  sqlite.pragma("temp_store = MEMORY");
+  sqlite.pragma("cache_size = -32000");
+  sqlite.pragma("mmap_size = 268435456");
   sqlite.pragma("foreign_keys = ON");
   try {
     ensureTenantTables(sqlite);
@@ -182,6 +196,9 @@ export function openTenantDb(dbFile: string): TenantConn {
  * own try/catch-and-log-only close() above.
  */
 export function closeTenantConn(dbFile: string): void {
+  for (const [tid, entry] of tenantFileById) {
+    if (entry.dbFile === dbFile) tenantFileById.delete(tid);
+  }
   const existing = connCache.get(dbFile);
   if (!existing) return;
   connCache.delete(dbFile);
@@ -246,8 +263,17 @@ export function getTenantDbBySlug(slug: string): TenantDb {
 }
 
 export function getTenantDbById(id: number): TenantDb {
+  const cached = tenantFileById.get(id);
+  const now = Date.now();
+  if (cached && now - cached.at < TENANT_FILE_TTL_MS) {
+    return openTenantDb(cached.dbFile).db;
+  }
   const tenant = getTenantById(id);
-  if (!tenant) throw new Error(`[tenant] unknown tenant id: ${id}`);
+  if (!tenant) {
+    tenantFileById.delete(id);
+    throw new Error(`[tenant] unknown tenant id: ${id}`);
+  }
+  tenantFileById.set(id, { dbFile: tenant.dbFile, at: now });
   return openTenantDb(tenant.dbFile).db;
 }
 
@@ -529,11 +555,14 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       client_id INTEGER,
       internal_date INTEGER,
       is_read INTEGER NOT NULL DEFAULT 0,
+      has_unsubscribe INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
     CREATE INDEX IF NOT EXISTS idx_email_messages_thread ON email_messages(gmail_thread_id);
     CREATE INDEX IF NOT EXISTS idx_email_messages_client ON email_messages(client_id);
     CREATE INDEX IF NOT EXISTS idx_email_messages_date ON email_messages(internal_date);
+    CREATE INDEX IF NOT EXISTS idx_email_messages_dir_read ON email_messages(direction, is_read, internal_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_email_messages_dir_date ON email_messages(direction, internal_date DESC);
 
     CREATE TABLE IF NOT EXISTS therapies (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4317,6 +4346,10 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       "automation_queue",
       [["message_position", "message_position INTEGER"]],
     ],
+    [
+      "email_messages",
+      [["has_unsubscribe", "has_unsubscribe INTEGER"]],
+    ],
   ] as Array<[string, Array<[string, string]>]>) {
     const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!cols.length) continue;
@@ -4326,5 +4359,65 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
         sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
       }
     }
+  }
+
+  // Hot-path performance indexes across core tenant tables (idempotent).
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS idx_clients_email_lower ON clients(lower(trim(email)));
+    CREATE INDEX IF NOT EXISTS idx_clients_phone ON clients(phone);
+    CREATE INDEX IF NOT EXISTS idx_clients_created_at ON clients(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_leads_board ON leads(inbox_only, pipeline_id, stage_id);
+    CREATE INDEX IF NOT EXISTS idx_leads_client ON leads(client_id);
+    CREATE INDEX IF NOT EXISTS idx_leads_stage ON leads(stage_id);
+    CREATE INDEX IF NOT EXISTS idx_leads_inbox_created ON leads(inbox_only, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_leads_email_lower ON leads(lower(trim(email)));
+    CREATE INDEX IF NOT EXISTS idx_email_messages_dir_read ON email_messages(direction, is_read, internal_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_email_messages_dir_date ON email_messages(direction, internal_date DESC);
+    CREATE INDEX IF NOT EXISTS idx_lead_messages_provider ON lead_messages(provider_message_id);
+    CREATE INDEX IF NOT EXISTS idx_client_messages_provider ON client_messages(provider_message_id);
+    CREATE INDEX IF NOT EXISTS idx_lead_messages_dir_created ON lead_messages(direction, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_client_messages_dir_created ON client_messages(direction, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_payments_created_at ON payments(created_at);
+    CREATE INDEX IF NOT EXISTS idx_payments_package ON payments(package_id);
+    CREATE INDEX IF NOT EXISTS idx_payments_appointment ON payments(appointment_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_appointment ON sessions(appointment_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
+    CREATE INDEX IF NOT EXISTS idx_appointments_status_date ON appointments(status, date);
+    CREATE INDEX IF NOT EXISTS idx_appointments_client_status_date ON appointments(client_id, status, date);
+    CREATE INDEX IF NOT EXISTS idx_client_memberships_status_client ON client_memberships(status, client_id);
+    CREATE INDEX IF NOT EXISTS idx_packages_active_expiry ON packages(is_active, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_client_packages_status_client ON client_packages(status, client_id);
+    CREATE INDEX IF NOT EXISTS idx_session_bookings_status_client ON session_bookings(status, client_id);
+    CREATE INDEX IF NOT EXISTS idx_lead_stage_events_to_stage_at ON lead_stage_events(to_stage_id, at);
+    CREATE INDEX IF NOT EXISTS idx_adonis_actions_created_at ON adonis_actions(created_at);
+    CREATE INDEX IF NOT EXISTS idx_adonis_actions_executed_at ON adonis_actions(executed_at);
+    CREATE INDEX IF NOT EXISTS idx_automation_queue_run_status ON automation_queue(run_id, status);
+    CREATE INDEX IF NOT EXISTS idx_automation_queue_kind_status_sent ON automation_queue(kind, status, sent_at);
+    CREATE INDEX IF NOT EXISTS idx_offer_orders_payment ON offer_orders(payment_id);
+    CREATE INDEX IF NOT EXISTS idx_offer_orders_status_paid ON offer_orders(status, paid_at);
+    CREATE INDEX IF NOT EXISTS idx_offer_orders_client ON offer_orders(client_id);
+    CREATE INDEX IF NOT EXISTS idx_gift_vouchers_source_created ON gift_vouchers(source, cancelled_at, created_at);
+    CREATE INDEX IF NOT EXISTS idx_gift_vouchers_purchaser ON gift_vouchers(purchaser_client_id);
+    CREATE INDEX IF NOT EXISTS idx_voucher_orders_status_paid ON voucher_orders(status, paid_at);
+    CREATE INDEX IF NOT EXISTS idx_activity_log_created_at ON activity_log(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_activity_log_type_created ON activity_log(type, created_at);
+    CREATE INDEX IF NOT EXISTS idx_site_requests_status ON site_requests(status);
+  `);
+
+  // One-time backfill of email_messages.has_unsubscribe for existing rows so
+  // inbox badge queries never scan body_html/body_text overflow pages.
+  const needBackfill = sqlite
+    .prepare("SELECT 1 FROM email_messages WHERE has_unsubscribe IS NULL LIMIT 1")
+    .get();
+  if (needBackfill) {
+    sqlite.exec(`
+      UPDATE email_messages
+      SET has_unsubscribe = CASE
+        WHEN instr(lower(coalesce(body_html, '')), 'unsubscribe') > 0
+          OR instr(lower(coalesce(body_text, '')), 'unsubscribe') > 0
+        THEN 1 ELSE 0
+      END
+      WHERE has_unsubscribe IS NULL
+    `);
   }
 }

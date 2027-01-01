@@ -26,6 +26,22 @@ import { appHost } from "./previewHost";
  */
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
+const SLUG_CACHE_TTL_MS = 60_000;
+const SLUG_CACHE_MAX = 500;
+const gSlug = globalThis as unknown as {
+  __adonisSiteSlugOwnerCache?: Map<string, { tenantId: number | null; at: number }>;
+};
+const slugOwnerCache =
+  gSlug.__adonisSiteSlugOwnerCache ??
+  (gSlug.__adonisSiteSlugOwnerCache = new Map<string, { tenantId: number | null; at: number }>());
+
+function rememberSlugOwner(slug: string, tenantId: number | null, now: number): void {
+  if (slugOwnerCache.size >= SLUG_CACHE_MAX && !slugOwnerCache.has(slug)) {
+    const oldest = slugOwnerCache.keys().next().value;
+    if (oldest !== undefined) slugOwnerCache.delete(oldest);
+  }
+  slugOwnerCache.set(slug, { tenantId, at: now });
+}
 
 export interface PublicSite {
   db: TenantDb;
@@ -104,6 +120,33 @@ export function resolvePublicSite(opts: {
   const slug = opts.siteParam?.trim().toLowerCase();
   if (slug) {
     const onAppHost = host !== null && host === appHost(process.env);
+    const now = Date.now();
+    const cached = slugOwnerCache.get(slug);
+    if (cached && now - cached.at < SLUG_CACHE_TTL_MS) {
+      if (cached.tenantId === null) return null;
+      const tenant = getTenantById(cached.tenantId);
+      if (tenant && tenant.isActive !== false) {
+        const conn = openTenantDb(tenant.dbFile);
+        const site = conn.db
+          .select()
+          .from(sites)
+          .where(eq(sites.slug, slug))
+          .get();
+        if (site) {
+          if (onAppHost && getCurrentMembership()?.tenant.id !== tenant.id) return null;
+          return {
+            db: conn.db,
+            tenantId: tenant.id,
+            tenantDbFile: tenant.dbFile,
+            site,
+            primaryHost: site.primaryHost,
+            resolvedVia: "fallback",
+          };
+        }
+      }
+      slugOwnerCache.delete(slug);
+    }
+
     for (const tenant of listTenants()) {
       if (tenant.isActive === false) continue;
       const conn = openTenantDb(tenant.dbFile);
@@ -113,6 +156,7 @@ export function resolvePublicSite(opts: {
         .where(eq(sites.slug, slug))
         .get();
       if (site) {
+        rememberSlugOwner(slug, tenant.id, now);
         if (onAppHost && getCurrentMembership()?.tenant.id !== tenant.id) return null;
         return {
           db: conn.db,
@@ -124,6 +168,7 @@ export function resolvePublicSite(opts: {
         };
       }
     }
+    rememberSlugOwner(slug, null, now);
   }
 
   return null;

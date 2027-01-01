@@ -145,11 +145,32 @@ export function fillNamesFromWhatsApp(): number {
     .from(schema.leads)
     .where(sql`coalesce(trim(${schema.leads.firstName}), '') = '' and coalesce(trim(${schema.leads.lastName}), '') = '' and ${schema.leads.phone} is not null`)
     .all();
-  let named = 0;
-  for (const l of nameless) {
-    const name = whatsappNameFor(l.phone);
-    if (name && fillLeadContact(l.id, splitFullName(name))) named++;
+  if (nameless.length === 0) return 0;
+
+  // Build one tail-9 phone -> best name map instead of running N full-table scans.
+  const nameByTail = new Map<string, string>();
+  const waRows = db
+    .select({ phone: schema.whatsappContacts.phone, name: schema.whatsappContacts.name })
+    .from(schema.whatsappContacts)
+    .where(sql`${schema.whatsappContacts.name} is not null`)
+    .orderBy(sql`${schema.whatsappContacts.saved} desc`)
+    .all();
+  for (const r of waRows) {
+    const trimmed = r.name?.trim();
+    if (!trimmed) continue;
+    const key = r.phone.replace(/\D/g, "").slice(-9);
+    if (key.length >= 7 && !nameByTail.has(key)) nameByTail.set(key, trimmed);
   }
+  if (nameByTail.size === 0) return 0;
+
+  let named = 0;
+  db.transaction(() => {
+    for (const l of nameless) {
+      const key = (l.phone ?? "").replace(/\D/g, "").slice(-9);
+      const name = key.length >= 7 ? nameByTail.get(key) : undefined;
+      if (name && fillLeadContact(l.id, splitFullName(name))) named++;
+    }
+  });
   return named;
 }
 

@@ -49,7 +49,7 @@ import { isSetupDismissed } from "@/lib/setup/steps";
 import { getBilling } from "@/lib/billing/engine";
 import { countWaitingLeads } from "@/lib/firstContact";
 import { countPendingRequests } from "@/lib/cms/requests";
-import { countProactiveBuckets } from "@/lib/adonis/proactiveStore";
+import { countProactiveNeedsReview } from "@/lib/adonis/proactiveStore";
 import { unreadMessages } from "@/lib/dashboard/metrics/communicationQueries";
 import { PastDueBanner } from "@/components/billing/PastDueBanner";
 import { FacebookProblemBanner } from "@/components/settings/FacebookProblemBanner";
@@ -100,7 +100,7 @@ function inboxBadge(tenantId: number): number {
 /** Waiting Adonis Action Queue count for the rail dot/badge. Fail-soft. */
 function adonisBadge(tenantId: number): number {
   try {
-    return countProactiveBuckets(tenantId).needsReview;
+    return countProactiveNeedsReview(tenantId);
   } catch (err) {
     console.error("[nav] adonis badge count failed", err);
     return 0;

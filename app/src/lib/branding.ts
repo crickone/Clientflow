@@ -2,6 +2,7 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 
 import { getBrandingLogoFilename, readKeyForTenant } from "@/lib/settings";
 import { getCurrentTenant, getTenantById } from "@/lib/db/tenant";
@@ -105,10 +106,17 @@ export async function resolveRasterLogoPath(): Promise<string | null> {
  * (src === null). The `?v=<mtime>` cache-buster makes the sidebar pick up a
  * replaced logo. The same logo also drives the Content Studio intro/outro cards.
  */
-export function getChromeLogoSrc(): string | null {
-  if (resolveLogoPath()) return `/api/branding/logo?v=${logoMtime()}`;
-  return null;
-}
+export const getChromeLogoSrc = cache((): string | null => {
+  const full = resolveLogoPath();
+  if (!full) return null;
+  let v = 0;
+  try {
+    v = fs.statSync(full).mtimeMs;
+  } catch {
+    return null;
+  }
+  return `/api/branding/logo?v=${v}`;
+});
 
 /**
  * getChromeLogoSrc for an explicit tenant. The logo route serves it to a

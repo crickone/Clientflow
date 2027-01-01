@@ -188,7 +188,7 @@ export async function listActiveMemberships(
  * resolved, else the legacy user.role. Page guards use this to tell "no identity"
  * (→ /login) apart from "valid identity, no active clinic" (→ /select-account).
  */
-export async function getSessionUser(): Promise<User | null> {
+export const getSessionUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
@@ -226,7 +226,7 @@ export async function getSessionUser(): Promise<User | null> {
     if (m) role = m.role;
   }
   return { ...row.user, role };
-}
+});
 
 /**
  * Billing enforcement at the AUTH layer, so it covers every API route (via

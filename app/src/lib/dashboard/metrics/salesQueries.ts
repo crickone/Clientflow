@@ -170,7 +170,14 @@ export function avgTimeInStageDays(fromMs: number, toMs: number): { label: strin
     for (let i = 0; i + 1 < evs.length; i++) {
       if (evs[i + 1].atMs < fromMs) continue; // the stay ended before the range
       const m = timeInStage([evs[i], evs[i + 1]]);
-      for (const [stageId, xs] of m) durations.set(stageId, [...(durations.get(stageId) ?? []), ...xs]);
+      for (const [stageId, xs] of m) {
+        let arr = durations.get(stageId);
+        if (!arr) {
+          arr = [];
+          durations.set(stageId, arr);
+        }
+        arr.push(...xs);
+      }
     }
   }
   const out: { label: string; value: number; stays: number }[] = [];

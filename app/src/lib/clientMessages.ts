@@ -67,6 +67,12 @@ export function setClientMessageStatus(
 /** Find a client by normalized phone match (for inbound routing). */
 export function findClientByPhone(normalized: string) {
   if (!normalized) return undefined;
-  const rows = db.select().from(clients).where(sql`${clients.phone} IS NOT NULL`).all();
-  return rows.find((c) => normalizePhone(c.phone) === normalized);
+  const rows = db
+    .select({ id: clients.id, phone: clients.phone })
+    .from(clients)
+    .where(sql`${clients.phone} IS NOT NULL`)
+    .all();
+  const hit = rows.find((c) => normalizePhone(c.phone) === normalized);
+  if (!hit) return undefined;
+  return db.select().from(clients).where(eq(clients.id, hit.id)).get();
 }

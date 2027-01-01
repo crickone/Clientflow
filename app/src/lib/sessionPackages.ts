@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 
 import { db as ambientDb } from "@/lib/db";
 import {
@@ -213,6 +213,8 @@ export function loadLedger(
     ).map((p) => [p.id, p]),
   );
 
+  const startedAt = packageCountStartedAt(h);
+  const startSecondMs = startedAt > 0 ? Math.floor(startedAt / 1000) * 1000 : 0;
   const bookings = h
     .select({
       id: sessionBookings.id,
@@ -229,6 +231,7 @@ export function loadLedger(
         clientId === undefined ? undefined : eq(sessionBookings.clientId, clientId),
         inArray(sessionBookings.status, [...CREDIT_STATUSES]),
         eq(classSessions.requiresCredit, true),
+        startSecondMs > 0 ? gte(sessionBookings.createdAt, new Date(startSecondMs)) : undefined,
       ),
     )
     .all()
@@ -236,7 +239,7 @@ export function loadLedger(
 
   const use = packageLedger(
     rows.map((r) => ledgerPackage(r, r.packageId === null ? undefined : plans.get(r.packageId))),
-    bookingsFromCountStart(bookings, packageCountStartedAt(h)),
+    bookingsFromCountStart(bookings, startedAt),
     today,
   );
   return { rows, use };

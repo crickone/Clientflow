@@ -516,6 +516,16 @@ export function listProactiveActions(
   return out;
 }
 
+/** Fast indexed COUNT(*) for the sidebar Adonis rail badge (never scans 30d history). */
+export function countProactiveNeedsReview(tenantId: number): number {
+  const row = getTenantDbById(tenantId)
+    .select({ n: sql<number>`count(*)` })
+    .from(adonisActions)
+    .where(inArray(adonisActions.status, ["pending", "held", "failed"]))
+    .get();
+  return Number(row?.n ?? 0);
+}
+
 export function countProactiveBuckets(tenantId: number, nowMs = Date.now()): {
   needsReview: number;
   held: number;

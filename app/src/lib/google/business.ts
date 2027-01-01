@@ -1,6 +1,6 @@
 import "server-only";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 
 import { authDb } from "@/lib/db/control";
 import { getTenantDbById } from "@/lib/db/tenant";
@@ -294,37 +294,53 @@ export async function syncGoogleReviews(tenantId: number): Promise<number> {
   const tdb = getTenantDbById(tenantId);
   const now = new Date();
   let fresh = 0;
-  for (const r of parsed.reviews) {
-    const existing = tdb.select().from(googleReviews).where(eq(googleReviews.reviewName, r.name)).get();
-    const values = {
-      reviewer: r.reviewer,
-      photoUrl: r.photoUrl,
-      rating: r.rating,
-      comment: r.comment,
-      reviewedAt: new Date(r.createdAt || Date.now()),
-      updatedAt: new Date(r.updatedAt || r.createdAt || Date.now()),
-      reply: r.reply,
-      repliedAt: r.repliedAt ? new Date(r.repliedAt) : null,
-      syncedAt: now,
-    };
-    if (!existing) {
-      tdb.insert(googleReviews).values({ reviewName: r.name, isRead: false, ...values }).run();
-      fresh++;
-    } else {
-      // An edited review is new to the operator again.
-      const edited = values.updatedAt.getTime() > existing.updatedAt.getTime() && values.comment !== existing.comment;
-      tdb.update(googleReviews).set({ ...values, ...(edited ? { isRead: false } : {}) }).where(eq(googleReviews.id, existing.id)).run();
+  tdb.transaction((tx) => {
+    const names = parsed.reviews.map((r) => r.name);
+    const existingByName = new Map(
+      names.length
+        ? tx
+            .select({ id: googleReviews.id, reviewName: googleReviews.reviewName, updatedAt: googleReviews.updatedAt, comment: googleReviews.comment })
+            .from(googleReviews)
+            .where(inArray(googleReviews.reviewName, names))
+            .all()
+            .map((e) => [e.reviewName, e] as const)
+        : [],
+    );
+    for (const r of parsed.reviews) {
+      const existing = existingByName.get(r.name);
+      const values = {
+        reviewer: r.reviewer,
+        photoUrl: r.photoUrl,
+        rating: r.rating,
+        comment: r.comment,
+        reviewedAt: new Date(r.createdAt || Date.now()),
+        updatedAt: new Date(r.updatedAt || r.createdAt || Date.now()),
+        reply: r.reply,
+        repliedAt: r.repliedAt ? new Date(r.repliedAt) : null,
+        syncedAt: now,
+      };
+      if (!existing) {
+        tx.insert(googleReviews).values({ reviewName: r.name, isRead: false, ...values }).run();
+        fresh++;
+      } else {
+        // An edited review is new to the operator again.
+        const edited = values.updatedAt.getTime() > existing.updatedAt.getTime() && values.comment !== existing.comment;
+        tx.update(googleReviews).set({ ...values, ...(edited ? { isRead: false } : {}) }).where(eq(googleReviews.id, existing.id)).run();
+      }
     }
-  }
-  tdb.run(sql`INSERT INTO settings (key, value) VALUES (${SUMMARY_KEY}, ${JSON.stringify({ average: parsed.average, total: parsed.total, at: now.getTime() })})
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+    tx.run(sql`INSERT INTO settings (key, value) VALUES (${SUMMARY_KEY}, ${JSON.stringify({ average: parsed.average, total: parsed.total, at: now.getTime() })})
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+  });
   authDb.update(googleBusinessConnections).set({ reviewsSyncedAt: now }).where(eq(googleBusinessConnections.tenantId, tenantId)).run();
   return fresh;
 }
 
 // Failed attempts are spaced out too: until Google approves the app every call
 // is refused, and the minute ticker must not knock on the door sixty times an hour.
-const lastAttempt = new Map<number, number>();
+const gGoogleReviews = globalThis as unknown as { __adonisGoogleReviewsLastAttempt?: Map<number, number> };
+const lastAttempt =
+  gGoogleReviews.__adonisGoogleReviewsLastAttempt ??
+  (gGoogleReviews.__adonisGoogleReviewsLastAttempt = new Map<number, number>());
 
 /** Sync when the last one is older than half an hour; never throws. */
 export async function syncGoogleReviewsIfStale(tenantId: number, timeoutMs = 4000): Promise<void> {
@@ -347,7 +363,7 @@ export function getReviewSummary(tenantId: number): { average: number | null; to
 export function markReviewsRead(tenantId: number, ids: number[]): void {
   if (ids.length === 0) return;
   const tdb = getTenantDbById(tenantId);
-  for (const id of ids) tdb.update(googleReviews).set({ isRead: true }).where(eq(googleReviews.id, id)).run();
+  tdb.update(googleReviews).set({ isRead: true }).where(inArray(googleReviews.id, ids)).run();
 }
 
 /** Post (or replace) the business's public reply to a review. */

@@ -104,11 +104,81 @@ export const DEFAULT_REGION: RegionConfig = REGION_PRESETS.IE;
 
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+const validTzCache = new Map<string, boolean>();
+const isoDateFmtCache = new Map<string, Intl.DateTimeFormat>();
+const hmFmtCache = new Map<string, Intl.DateTimeFormat>();
+const moneyFmtCache = new Map<string, Intl.NumberFormat>();
+const dayFmtCache = new Map<string, Intl.DateTimeFormat>();
+
+function getIsoDateFmt(timeZone: string): Intl.DateTimeFormat {
+  let fmt = isoDateFmtCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    if (isoDateFmtCache.size < 64) isoDateFmtCache.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function getHmFmt(timeZone: string): Intl.DateTimeFormat {
+  let fmt = hmFmtCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    if (hmFmtCache.size < 64) hmFmtCache.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+function getMoneyFmt(locale: string, currency: string, whole: boolean): Intl.NumberFormat {
+  const key = `${locale}|${currency}|${whole ? 0 : 2}`;
+  let fmt = moneyFmtCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: whole ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
+    if (moneyFmtCache.size < 64) moneyFmtCache.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getUtcDayFmt(locale: string, kind: "short" | "long" | "md"): Intl.DateTimeFormat {
+  const key = `${locale}|${kind}`;
+  let fmt = dayFmtCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(
+      locale,
+      kind === "short"
+        ? { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }
+        : kind === "long"
+          ? { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }
+          : { day: "numeric", month: "short", timeZone: "UTC" },
+    );
+    if (dayFmtCache.size < 64) dayFmtCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function isValidTimeZone(tz: string): boolean {
+  const hit = validTzCache.get(tz);
+  if (hit !== undefined) return hit;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    if (validTzCache.size < 128) validTzCache.set(tz, true);
     return true;
   } catch {
+    if (validTzCache.size < 128) validTzCache.set(tz, false);
     return false;
   }
 }
@@ -214,12 +284,7 @@ export function formatRegionalMoney(
   opts?: { alwaysShowDecimals?: boolean },
 ): string {
   const whole = !opts?.alwaysShowDecimals && Math.round(minorUnits) % 100 === 0;
-  return new Intl.NumberFormat(region.locale, {
-    style: "currency",
-    currency: region.currency,
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(minorUnits / 100);
+  return getMoneyFmt(region.locale, region.currency, whole).format(minorUnits / 100);
 }
 
 /** Format major units (e.g. 85 or 149.50) using the tenant's regional currency & locale. */
@@ -233,12 +298,7 @@ export function formatRegionalMajor(
 
 /** Local YYYY-MM-DD calendar day in any IANA timezone (defaults to Europe/Dublin). */
 export function localDateIso(ms: number, timeZone: string = DEFAULT_REGION.timeZone): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(ms);
+  return getIsoDateFmt(timeZone).format(ms);
 }
 
 /** Local YYYY-MM-DD calendar day in the tenant's configured timezone. */
@@ -266,7 +326,7 @@ export function formatLocalShortDay(
 ): string {
   const d = isoOrMsToUtcNoon(msOrIso, timeZone);
   if (!d) return String(msOrIso);
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return getUtcDayFmt(locale, "short").format(d);
 }
 
 /** Format a local calendar day as "12 March 2026" (or locale equivalent). */
@@ -277,7 +337,7 @@ export function formatLocalLongDay(
 ): string {
   const d = isoOrMsToUtcNoon(msOrIso, timeZone);
   if (!d) return String(msOrIso);
-  return d.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return getUtcDayFmt(locale, "long").format(d);
 }
 
 /** Format a local calendar day without year ("12 Mar"). */
@@ -288,7 +348,7 @@ export function formatLocalMonthDay(
 ): string {
   const d = isoOrMsToUtcNoon(msOrIso, timeZone);
   if (!d) return String(msOrIso);
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "UTC" });
+  return getUtcDayFmt(locale, "md").format(d);
 }
 
 /** Check whether `nowMs` falls inside the tenant's compliant outbound calling window. */
@@ -296,12 +356,7 @@ export function isWithinCallingWindow(
   nowMs: number,
   region: RegionConfig = DEFAULT_REGION,
 ): boolean {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: region.timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date(nowMs));
+  const parts = getHmFmt(region.timeZone).formatToParts(new Date(nowMs));
   const hRaw = parts.find((p) => p.type === "hour")?.value ?? "00";
   const mRaw = parts.find((p) => p.type === "minute")?.value ?? "00";
   const hm = `${hRaw === "24" ? "00" : hRaw}:${mRaw}`;

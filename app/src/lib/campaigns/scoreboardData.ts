@@ -48,28 +48,46 @@ export type CampaignRef = Pick<Campaign, "id" | "name" | "startsOn" | "endsOn" |
  * for inbound WhatsApp routing). Null when nothing matches: a won lead that
  * can't be tied to a client record is not a convert.
  */
-function resolveClientId(row: { clientId: number | null; email: string | null; phone: string | null }): number | null {
-  if (row.clientId != null) return row.clientId;
-
-  const email = row.email?.trim().toLowerCase() || null;
-  const phone = row.phone?.trim() || null;
-  if (!email && !phone) return null;
-
-  if (email) {
-    const match = db
-      .select({ id: clients.id })
+/**
+ * Precomputed email + normalized-phone -> clientId lookup built once per
+ * gatherCampaignRevenue() call so resolving many won leads or voucher orders
+ * never loads the full clients table per row.
+ */
+function buildClientResolver(): (row: { clientId: number | null; email: string | null; phone: string | null }) => number | null {
+  let byEmail: Map<string, number> | null = null;
+  let byPhone: Map<string, number> | null = null;
+  const ensureLoaded = () => {
+    if (byEmail && byPhone) return;
+    byEmail = new Map<string, number>();
+    byPhone = new Map<string, number>();
+    const all = db
+      .select({ id: clients.id, email: clients.email, phone: clients.phone })
       .from(clients)
-      .where(eq(sql`lower(${clients.email})`, email))
-      .get();
-    if (match) return match.id;
-  }
-
-  if (phone) {
-    const match = findClientByPhone(normalizePhone(phone));
-    if (match) return match.id;
-  }
-
-  return null;
+      .all();
+    for (const c of all) {
+      const em = c.email?.trim().toLowerCase();
+      if (em && !byEmail.has(em)) byEmail.set(em, c.id);
+      const norm = c.phone ? normalizePhone(c.phone) : "";
+      if (norm && !byPhone.has(norm)) byPhone.set(norm, c.id);
+    }
+  };
+  return (row) => {
+    if (row.clientId != null) return row.clientId;
+    const email = row.email?.trim().toLowerCase() || null;
+    const phone = row.phone?.trim() || null;
+    if (!email && !phone) return null;
+    ensureLoaded();
+    if (email) {
+      const id = byEmail!.get(email);
+      if (id != null) return id;
+    }
+    if (phone) {
+      const norm = normalizePhone(phone);
+      const id = norm ? byPhone!.get(norm) : undefined;
+      if (id != null) return id;
+    }
+    return null;
+  };
 }
 
 /** True when any Meta ad campaign linked to `campaignId` sends traffic to `/vouchers`. */
@@ -159,6 +177,7 @@ export async function gatherCampaignRevenue(
       .where(scope)
       .all();
 
+    const resolveClientId = buildClientResolver();
     const orders = listCampaignOrders(campaign.id).map((o) => ({
       clientId: o.clientId,
       amountCents: o.amountCents,

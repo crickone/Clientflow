@@ -72,14 +72,38 @@ const ownerExists = (a: string) =>
  */
 export function countUnreadChats(): number {
   const since = readTrackingStartedAt();
+  const owned = ownedPairsSql();
+  // Push direction = 'inbound' and created_at > since into both branches so
+  // SQLite seeks idx_client_messages_dir_created / idx_lead_messages_dir_created
+  // and computes ownedPairsSql() only once instead of twice.
   const rows = db.all<{ cat: string | null }>(sql`
-    WITH pm AS (${personMessagesSql()}),
+    WITH owned AS (${owned}),
+    inbound_raw AS (
+      SELECT 'client' AS kind, m.client_id AS owner_id, 'client' AS src, m.id,
+             m.created_at, m.ai_category, m.provider_message_id AS pid, m.content
+      FROM client_messages m
+      WHERE m.direction = 'inbound' AND m.created_at > ${since}
+      UNION ALL
+      SELECT CASE WHEN o.client_id IS NULL THEN 'lead' ELSE 'client' END, coalesce(o.client_id, m.lead_id), 'lead', m.id,
+             m.created_at, m.ai_category, m.provider_message_id, m.content
+      FROM lead_messages m
+      LEFT JOIN owned o ON o.lead_id = m.lead_id
+      WHERE m.direction = 'inbound' AND m.created_at > ${since}
+        AND (o.client_id IS NULL OR m.channel IN ('whatsapp', 'messenger', 'instagram'))
+    ),
     inbound AS (
       SELECT kind, owner_id, src, pid, content, ai_category, created_at,
              row_number() OVER (PARTITION BY kind, owner_id ORDER BY created_at DESC, src = 'client' DESC, id DESC) AS rn
-      FROM pm WHERE direction = 'inbound'
+      FROM inbound_raw
     ),
-    reads AS (${personReadsSql()})
+    reads AS (
+      SELECT kind, owner_id, max(read_at) AS read_at FROM (
+        SELECT CASE WHEN o.client_id IS NULL THEN r.owner_type ELSE 'client' END AS kind,
+               coalesce(o.client_id, r.owner_id) AS owner_id, r.read_at
+        FROM conversation_reads r
+        LEFT JOIN owned o ON r.owner_type = 'lead' AND o.lead_id = r.owner_id
+      ) GROUP BY kind, owner_id
+    )
     SELECT coalesce(i.ai_category, (
       SELECT c.ai_category FROM inbound c
       WHERE c.kind = i.kind AND c.owner_id = i.owner_id AND c.src != i.src AND c.created_at = i.created_at AND c.ai_category IS NOT NULL

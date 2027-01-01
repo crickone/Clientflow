@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { controlSqlite } from "@/lib/db/control";
 import { getEmailSenderForTenant, hasEmailApiKey } from "@/lib/email";
 import { listFacebookPages } from "@/lib/facebook/pages";
@@ -159,9 +160,10 @@ function tableCreatedAt(table: TimestampTable, tenantId: number): number | null 
 
 /**
  * Compute the complete integration standing snapshot for an explicit tenant.
+ * Memoized per React server render so /dashboard doesn't recompute 4 times.
  * Never reads ambient request state and never returns raw secrets.
  */
-export function getTenantIntegrationStanding(tenantId: number): TenantIntegrationStanding {
+export const getTenantIntegrationStanding = cache((tenantId: number): TenantIntegrationStanding => {
   // ── 1. Gmail (+ Drive scope on the same OAuth grant) ─────────────────
   const gmailRow = safe(() => getGmailConnection(tenantId), null);
   const hasDriveScope = gmailRow ? safe(() => isDriveConnected(tenantId), false) : false;
@@ -652,7 +654,7 @@ export function getTenantIntegrationStanding(tenantId: number): TenantIntegratio
     voice,
     inbody,
   };
-}
+});
 
 /**
  * True if the tenant has at least one integration in `connected` or

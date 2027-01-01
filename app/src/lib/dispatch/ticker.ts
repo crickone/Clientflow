@@ -286,8 +286,10 @@ async function tick(): Promise<void> {
 }
 
 export function startDispatchTicker(): void {
-  if (started) return;
+  const g = globalThis as { __adonisDispatchTicker?: boolean };
+  if (started || g.__adonisDispatchTicker) return;
   started = true;
+  g.__adonisDispatchTicker = true;
   // A short delay after boot so the DBs are open and migrations have run,
   // then every minute.
   //

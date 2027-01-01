@@ -10,6 +10,7 @@ import { isGoogleProfileConnected, syncGoogleReviewsIfStale } from "@/lib/google
 import { INBOX_OPEN_SYNC_GAP_MS, syncEmailInboxIfStale } from "@/lib/email/autoSync";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
+import { runWithTenant } from "@/lib/db/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +33,16 @@ export default async function CommunicationPage(
   // With Gmail or IMAP connected the inbox is two-way; otherwise email is the
   // log of what was sent from client profiles.
   const emailConn = getGmailConnection(tenantId) ?? getImapConnection(tenantId);
-  // Fresh Google reviews & email inbox (capped so the page never blocks long).
-  await Promise.all([
-    syncGoogleReviewsIfStale(tenantId),
-    emailConn ? syncEmailInboxIfStale(tenantId, { minGapMs: INBOX_OPEN_SYNC_GAP_MS, timeoutMs: 3500, days: 7, max: 25 }) : Promise.resolve(),
-  ]);
+  // Kick off stale email & Google review syncs in the background so opening
+  // Inbox renders immediately from SQLite instead of stalling up to 4s on IMAP/HTTP.
+  void runWithTenant(tenantId, async () => {
+    await Promise.all([
+      syncGoogleReviewsIfStale(tenantId).catch(() => undefined),
+      emailConn
+        ? syncEmailInboxIfStale(tenantId, { minGapMs: INBOX_OPEN_SYNC_GAP_MS, timeoutMs: 15_000, days: 7, max: 25 }).catch(() => undefined)
+        : Promise.resolve(),
+    ]);
+  });
   const items = listInboxItems(emailConn ? "two-way" : "sent-log", tenantId);
   // ?c=<kind>-<id> is the older link to a conversation (a lead's "Open chat").
   // A lead linked to a client opens the client's conversation (it owns the chat).

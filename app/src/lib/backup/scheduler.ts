@@ -142,8 +142,10 @@ async function runNightlyBackupIfNeeded(): Promise<void> {
  *  - Failure email: see alertBackupFailure above.
  */
 export function scheduleNightlyBackup(): void {
-  if (armed) return;
+  const g = globalThis as { __adonisBackupScheduler?: boolean };
+  if (armed || g.__adonisBackupScheduler) return;
   armed = true;
+  g.__adonisBackupScheduler = true;
 
   if (!isBackupConfigured()) {
     console.error(

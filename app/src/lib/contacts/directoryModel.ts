@@ -111,7 +111,10 @@ export function buildDirectory(records: DirectoryRecord[]): Person[] {
     const rb = find(b);
     if (ra === rb) return;
     parent[rb] = ra;
-    groupNames.set(ra, [...(groupNames.get(ra) ?? []), ...(groupNames.get(rb) ?? [])]);
+    const na = groupNames.get(ra) ?? [];
+    const nb = groupNames.get(rb);
+    if (nb) na.push(...nb);
+    groupNames.set(ra, na);
     const ks = groupKeys.get(ra) ?? new Set<string>();
     for (const k of groupKeys.get(rb) ?? []) ks.add(k);
     groupKeys.set(ra, ks);
@@ -123,39 +126,80 @@ export function buildDirectory(records: DirectoryRecord[]): Person[] {
   const byKey = new Map<string, number[]>();
   for (const i of namedIdx) {
     for (const k of keys[i]) {
-      for (const j of byKey.get(k) ?? []) {
-        const ra = find(i);
-        const rb = find(j);
-        if (ra === rb) continue;
-        const na = groupNames.get(ra) ?? [];
-        const nb = groupNames.get(rb) ?? [];
-        if (na.every((x) => nb.every((y) => firstNamesCompatible(x, y)))) merge(ra, rb);
+      const list = byKey.get(k);
+      if (list) {
+        for (const j of list) {
+          const ra = find(i);
+          const rb = find(j);
+          if (ra === rb) continue;
+          const na = groupNames.get(ra) ?? [];
+          const nb = groupNames.get(rb) ?? [];
+          if (na.every((x) => nb.every((y) => firstNamesCompatible(x, y)))) merge(ra, rb);
+        }
+        list.push(i);
+      } else {
+        byKey.set(k, [i]);
       }
-      byKey.set(k, [...(byKey.get(k) ?? []), i]);
     }
   }
 
   // 2. Nameless records attach to the named person they share the most keys with.
-  // Repeats because an attached record brings its own keys (a mailing row's phone joins a WhatsApp chat).
+  // Maintain an inverted index (key -> named group roots) so each pending record
+  // only scores groups it actually shares a key with: O(P * avgKeys) instead of O(P * G).
+  const keyToRoots = new Map<string, Set<number>>();
+  for (const [root, ks] of groupKeys) {
+    for (const k of ks) {
+      let roots = keyToRoots.get(k);
+      if (!roots) {
+        roots = new Set<number>();
+        keyToRoots.set(k, roots);
+      }
+      roots.add(root);
+    }
+  }
+
   let pending = records.map((_, i) => i).filter((i) => !firsts[i]);
   for (let changed = true; changed && pending.length; ) {
     changed = false;
     const rest: number[] = [];
     for (const i of pending) {
       const score = new Map<number, number>();
-      for (const [root, ks] of groupKeys) {
-        const n = keys[i].filter((k) => ks.has(k)).length;
-        if (n) score.set(root, n);
+      for (const k of keys[i]) {
+        const roots = keyToRoots.get(k);
+        if (!roots) continue;
+        for (const root of roots) {
+          score.set(root, (score.get(root) ?? 0) + 1);
+        }
       }
-      const ranked = [...score.entries()].sort((a, b) => b[1] - a[1]);
-      if (!ranked.length || (ranked.length > 1 && ranked[0][1] === ranked[1][1])) {
+      let bestRoot = -1;
+      let bestScore = 0;
+      let tied = false;
+      for (const [root, n] of score) {
+        if (n > bestScore) {
+          bestRoot = root;
+          bestScore = n;
+          tied = false;
+        } else if (n === bestScore) {
+          tied = true;
+        }
+      }
+      if (bestScore === 0 || tied) {
         rest.push(i);
         continue;
       }
-      const root = ranked[0][0];
-      parent[i] = root;
-      const ks = groupKeys.get(root)!;
-      for (const k of keys[i]) ks.add(k);
+      parent[i] = bestRoot;
+      const ks = groupKeys.get(bestRoot)!;
+      for (const k of keys[i]) {
+        if (!ks.has(k)) {
+          ks.add(k);
+          let roots = keyToRoots.get(k);
+          if (!roots) {
+            roots = new Set<number>();
+            keyToRoots.set(k, roots);
+          }
+          roots.add(bestRoot);
+        }
+      }
       changed = true;
     }
     pending = rest;

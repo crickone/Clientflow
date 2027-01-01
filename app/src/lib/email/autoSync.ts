@@ -19,8 +19,16 @@ import { getImapConnection, syncImapInbox } from "@/lib/imapEmail";
 export const AUTO_EMAIL_SYNC_GAP_MS = 3 * 60 * 1000; // 3 minutes
 export const INBOX_OPEN_SYNC_GAP_MS = 2 * 60 * 1000; // 2 minutes
 
-const inFlight = new Map<number, Promise<{ ok: boolean; synced: number; skipped?: boolean }>>();
-const lastAttempt = new Map<number, number>();
+const gEmailSync = globalThis as unknown as {
+  __adonisEmailSyncInFlight?: Map<number, Promise<{ ok: boolean; synced: number; skipped?: boolean }>>;
+  __adonisEmailSyncLastAttempt?: Map<number, number>;
+};
+const inFlight =
+  gEmailSync.__adonisEmailSyncInFlight ??
+  (gEmailSync.__adonisEmailSyncInFlight = new Map<number, Promise<{ ok: boolean; synced: number; skipped?: boolean }>>());
+const lastAttempt =
+  gEmailSync.__adonisEmailSyncLastAttempt ??
+  (gEmailSync.__adonisEmailSyncLastAttempt = new Map<number, number>());
 
 export interface AutoSyncDeps {
   getGmail: (tenantId: number) => { lastSyncAt: number | null } | null;

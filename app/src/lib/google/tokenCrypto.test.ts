@@ -10,6 +10,7 @@
 // vars between calls in this one process is sufficient — no re-import tricks
 // needed. Every mutated var is restored in `finally`.
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { encryptToken, decryptToken } from "./tokenCrypto";
 
 const ORIGINAL = {
@@ -91,6 +92,34 @@ try {
     "EMAIL_TOKEN_SECRET precedence round-trips outside production too",
     decryptToken(encryptToken("hello-both")) === "hello-both",
   );
+
+  // 6. Legacy v1 unprefixed scrypt ciphertexts still decrypt, cache their derived
+  //    key for instant repeat reads, and fail closed when the secret changes.
+  {
+    const legacySecret = "legacy-secret-for-v1-compat-test";
+    setEnv("EMAIL_TOKEN_SECRET", legacySecret);
+    const salt = crypto.randomBytes(16);
+    const iv = crypto.randomBytes(12);
+    const key = crypto.scryptSync(legacySecret, salt, 32);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const ct = Buffer.concat([cipher.update("legacy-v1-secret", "utf8"), cipher.final()]);
+    const legacyPayload = Buffer.concat([salt, iv, cipher.getAuthTag(), ct]).toString("base64");
+
+    check("legacy v1 scrypt ciphertext decrypts cleanly", decryptToken(legacyPayload) === "legacy-v1-secret");
+    const t0 = performance.now();
+    for (let i = 0; i < 50; i++) {
+      assert.equal(decryptToken(legacyPayload), "legacy-v1-secret");
+    }
+    const repeatMs = performance.now() - t0;
+    check(`legacy v1 cached 50x decrypt completes fast (${repeatMs.toFixed(2)}ms < 25ms)`, repeatMs < 25);
+
+    setEnv("EMAIL_TOKEN_SECRET", "different-secret-must-fail-closed");
+    checkThrows(
+      "legacy v1 ciphertext fails closed after secret rotation",
+      () => decryptToken(legacyPayload),
+      /Unsupported state|unable to authenticate/i,
+    );
+  }
 
   console.log(`\ntokenCrypto: ${passed} checks passed.`);
 } finally {

@@ -370,8 +370,10 @@ let running = false;
  * Runs from 08:00 UTC; a persisted last-run date makes it idempotent.
  */
 export function startScheduler(): void {
-  if (started) return;
+  const g = globalThis as { __adonisDailyScheduler?: boolean };
+  if (started || g.__adonisDailyScheduler) return;
   started = true;
+  g.__adonisDailyScheduler = true;
 
   const tick = async () => {
     if (running) return; // don't overlap a long run (video backfill can take minutes)
@@ -420,14 +422,18 @@ export function startScheduler(): void {
 // its side effect). Skipped during the production build. `started` guards against
 // duplicate timers across the many modules that touch the scheduler.
 if (process.env.NEXT_PHASE !== "phase-production-build") {
-  startScheduler();
-  // Ensure the platform's own AdonisAgent marketing site exists in the operator
-  // tenant on boot (create-if-missing; ships its HTML in the build). Runs once
-  // here rather than in a tick so the preview is ready immediately after deploy.
-  seedMarketingSite();
-  // Publish any bespoke client site whose pages ship in this build. A deploy
-  // otherwise updates the app and a site's images while leaving its PAGES on
-  // whatever the last import left behind. Content-hash gated, and it never
-  // overwrites a page somebody edited in Studio.
-  syncBundledSites();
+  const gBoot = globalThis as { __adonisDailySchedulerBooted?: boolean };
+  if (!gBoot.__adonisDailySchedulerBooted) {
+    gBoot.__adonisDailySchedulerBooted = true;
+    startScheduler();
+    // Ensure the platform's own AdonisAgent marketing site exists in the operator
+    // tenant on boot (create-if-missing; ships its HTML in the build). Runs once
+    // here rather than in a tick so the preview is ready immediately after deploy.
+    seedMarketingSite();
+    // Publish any bespoke client site whose pages ship in this build. A deploy
+    // otherwise updates the app and a site's images while leaving its PAGES on
+    // whatever the last import left behind. Content-hash gated, and it never
+    // overwrites a page somebody edited in Studio.
+    syncBundledSites();
+  }
 }

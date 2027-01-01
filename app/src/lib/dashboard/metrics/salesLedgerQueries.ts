@@ -200,13 +200,21 @@ export function loadSalesLedger(
   ];
   const clientByEmail = new Map<string, { id: number; name: string } | "ambiguous">();
   if (onlineEmails.length > 0) {
-    const emailMatches = h
-      .select({ id: schema.clients.id, firstName: schema.clients.firstName, lastName: schema.clients.lastName, email: schema.clients.email })
-      .from(schema.clients)
-      .all();
+    // Indexed lookup via idx_clients_email_lower instead of scanning all clients.
+    const emailMatches: Array<{ id: number; firstName: string; lastName: string; email: string | null }> = [];
+    for (let i = 0; i < onlineEmails.length; i += 400) {
+      const slice = onlineEmails.slice(i, i + 400);
+      emailMatches.push(
+        ...h
+          .select({ id: schema.clients.id, firstName: schema.clients.firstName, lastName: schema.clients.lastName, email: schema.clients.email })
+          .from(schema.clients)
+          .where(inArray(sql`lower(trim(${schema.clients.email}))`, slice))
+          .all(),
+      );
+    }
     for (const c of emailMatches) {
       const e = (c.email ?? "").trim().toLowerCase();
-      if (!e || !onlineEmails.includes(e)) continue;
+      if (!e) continue;
       clientByEmail.set(e, clientByEmail.has(e) ? "ambiguous" : { id: c.id, name: fullName(c) });
     }
   }

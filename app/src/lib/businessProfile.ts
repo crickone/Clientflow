@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { getCurrentTenant, getTenantById } from "@/lib/db/tenant";
 import { readKey, readKeyForTenant, setKey } from "@/lib/settings";
 
@@ -84,11 +85,11 @@ function resolveProfile(
   return merged;
 }
 
-export function getBusinessProfile(): BusinessProfile {
+export const getBusinessProfile = cache((): BusinessProfile => {
   const tenant = getCurrentTenant();
   const stored = readKey<Partial<BusinessProfile>>("business_profile", {});
   return resolveProfile(tenant.name, stored);
-}
+});
 
 /** Business profile for an explicit tenant (background jobs). */
 export function getBusinessProfileForTenant(tenantId: number): BusinessProfile {

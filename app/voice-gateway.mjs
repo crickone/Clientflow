@@ -56,13 +56,18 @@ const activeSessions = new Set();
 const wss = new WebSocketServer({ noServer: true });
 
 const server = http.createServer((req, res) => {
+  // Strip hop-by-hop Connection header so upstream `Connection: close` never
+  // disables Node's loopback keep-alive connection pool to Next.js.
+  const fwdHeaders = { ...req.headers };
+  delete fwdHeaders.connection;
+
   const proxyReq = http.request(
     {
       hostname: "127.0.0.1",
       port: INTERNAL_PORT,
       path: req.url,
       method: req.method,
-      headers: req.headers,
+      headers: fwdHeaders,
     },
     (proxyRes) => {
       res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
@@ -82,6 +87,11 @@ const server = http.createServer((req, res) => {
 
   req.on("aborted", () => {
     proxyReq.destroy();
+  });
+  // For GET SSE streams, `req` ends immediately on headers so client disconnects
+  // surface on `res` close (before writableEnded) rather than `req` aborted.
+  res.on("close", () => {
+    if (!res.writableEnded) proxyReq.destroy();
   });
 
   req.pipe(proxyReq);

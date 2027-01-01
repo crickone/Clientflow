@@ -95,12 +95,13 @@ export interface WhatsAppStandingSummary {
 }
 
 export function getWhatsAppStandingForTenant(tenantId: number): WhatsAppStandingSummary {
-  const cfg = parseWhatsAppConfig(readKeyForTenant<StoredWhatsAppConfig>(tenantId, "whatsapp_config", {}));
+  const stored = readKeyForTenant<StoredWhatsAppConfig>(tenantId, "whatsapp_config", {});
+  const token = open(stored.tokenEnc, stored.token);
   return {
-    configured: cfg.token.trim().length > 0,
-    provider: cfg.provider,
-    channel: cfg.channel.trim(),
-    webhookHeaderMode: cfg.webhookHeaderMode,
+    configured: token.trim().length > 0,
+    provider: "whapi",
+    channel: (stored.channel ?? DEFAULTS.channel).trim(),
+    webhookHeaderMode: stored.webhookHeaderMode === true,
   };
 }
 
@@ -111,5 +112,6 @@ export function isWhatsAppConfiguredForTenant(tenantId: number): boolean {
 
 /** True once a token is present for the current tenant. */
 export function isWhatsAppConfigured(): boolean {
-  return getWhatsAppConfig().token.trim().length > 0;
+  const stored = readKey<StoredWhatsAppConfig>("whatsapp_config", {});
+  return open(stored.tokenEnc, stored.token).trim().length > 0;
 }

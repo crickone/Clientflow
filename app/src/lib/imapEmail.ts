@@ -318,6 +318,7 @@ export function recordSentMessage(
         clientId: clientRow?.id ?? null,
         internalDate: new Date(),
         isRead: true,
+        hasUnsubscribe: 0,
       })
       .run();
   } catch (err) {
@@ -598,13 +599,45 @@ export async function syncImapInbox(
           return { ok: true, synced: 0 };
         }
 
+        // Pass 1: fetch lightweight IMAP envelopes only and filter out messages
+        // already stored in SQLite before downloading full MIME bodies or running
+        // mailparser. Saves ~95%+ network & CPU on recurring sync ticks.
+        const envList: Array<{ uid: number; messageId: string | null }> = [];
+        for await (const msg of client.fetch(uids, { envelope: true }, { uid: true })) {
+          const mid = typeof msg.envelope?.messageId === "string" ? msg.envelope.messageId.trim() : "";
+          envList.push({ uid: msg.uid, messageId: mid || null });
+        }
+
+        const envIds = envList.map((e) => e.messageId).filter((id): id is string => Boolean(id));
+        const existingIds = new Set<string>(
+          envIds.length
+            ? tdb
+                .select({ gmailMessageId: emailMessages.gmailMessageId })
+                .from(emailMessages)
+                .where(inArray(emailMessages.gmailMessageId, envIds))
+                .all()
+                .map((r) => r.gmailMessageId)
+            : [],
+        );
+
+        const missingUids = envList
+          .filter((e) => !e.messageId || !existingIds.has(e.messageId))
+          .map((e) => e.uid);
+
+        if (missingUids.length === 0) {
+          markImapSynced(tenantId);
+          return { ok: true, synced: 0 };
+        }
+
+        // Pass 2: download + MIME-parse ONLY the genuinely new messages.
         const parsedMessages: ParsedInboxMessage[] = [];
-        for await (const msg of client.fetch(uids, { envelope: true, source: true }, { uid: true })) {
+        for await (const msg of client.fetch(missingUids, { envelope: true, source: true }, { uid: true })) {
           try {
             if (!msg.source) continue;
             const mail = (await simpleParser(msg.source)) as ParsedMail;
             const messageId = mail.messageId?.trim();
             if (!messageId) continue; // can't dedupe safely without one — skip
+            if (existingIds.has(messageId)) continue;
 
             const from = normalizeAddress(mail.from?.value[0]);
             const to = normalizeAddress(mail.to?.value[0]);
@@ -639,63 +672,78 @@ export async function syncImapInbox(
           return { ok: true, synced: 0 };
         }
 
-        // One batched dedupe lookup (not N) against the messages this batch
-        // parsed, same shape as syncGmailInbox's existingRows.
-        const existingRows = tdb
-          .select({ gmailMessageId: emailMessages.gmailMessageId })
-          .from(emailMessages)
-          .where(inArray(emailMessages.gmailMessageId, parsedMessages.map((m) => m.messageId)))
-          .all();
-        const existingIds = new Set(existingRows.map((r) => r.gmailMessageId));
-
-        let synced = 0;
-        for (const m of parsedMessages) {
-          if (existingIds.has(m.messageId)) continue;
-          try {
-            tdb
-              .insert(emailMessages)
-              .values({
-                gmailMessageId: m.messageId,
-                gmailThreadId: m.threadKey,
-                direction: "in",
-                fromEmail: m.from.email || null,
-                fromName: m.from.name || null,
-                toEmail: m.to.email || null,
-                subject: m.subject,
-                snippet: m.snippet,
-                bodyHtml: m.bodyHtml,
-                bodyText: m.bodyText,
-                clientId: m.clientId,
-                internalDate: m.internalDate,
-                isRead: false,
-              })
-              .run();
-            synced++;
-            // From a client or lead and recent: tell the team. Never throws.
-            notifyInboundEmail(tenantId, {
-              messageKey: m.messageId,
-              threadKey: m.threadKey,
-              fromEmail: m.from.email || null,
-              fromName: m.from.name || null,
-              subject: m.subject,
-              snippet: m.snippet,
-              clientId: m.clientId,
-              isRead: false,
-              at: m.internalDate,
-            });
-            // A reply from a lead stops their follow-ups (lib/pipeline/stage.ts).
-            // An out-of-office or other auto-reply is not a person answering: skipped.
-            if (!m.autoReply) {
-              void import("@/lib/pipeline/stage")
-                .then((mod) => mod.onLeadEmailReply(tenantId, m.from.email || null, m.internalDate, m.snippet))
-                .catch((err) => console.error("[imapEmail] lead reply hook failed:", err));
-            }
-          } catch (err) {
-            // Best-effort: e.g. a UNIQUE race on gmail_message_id must not abort the rest.
-            console.error("[imapEmail] syncImapInbox: failed to insert a message, skipping:", err);
+        // Re-check any messages whose envelope lacked a messageId before inserting.
+        const remainingIds = parsedMessages.map((m) => m.messageId).filter((id) => !existingIds.has(id));
+        if (remainingIds.length > 0) {
+          for (const r of tdb
+            .select({ gmailMessageId: emailMessages.gmailMessageId })
+            .from(emailMessages)
+            .where(inArray(emailMessages.gmailMessageId, remainingIds))
+            .all()) {
+            existingIds.add(r.gmailMessageId);
           }
         }
 
+        const inserted: ParsedInboxMessage[] = [];
+        tdb.transaction((tx) => {
+          for (const m of parsedMessages) {
+            if (existingIds.has(m.messageId)) continue;
+            try {
+              tx
+                .insert(emailMessages)
+                .values({
+                  gmailMessageId: m.messageId,
+                  gmailThreadId: m.threadKey,
+                  direction: "in",
+                  fromEmail: m.from.email || null,
+                  fromName: m.from.name || null,
+                  toEmail: m.to.email || null,
+                  subject: m.subject,
+                  snippet: m.snippet,
+                  bodyHtml: m.bodyHtml,
+                  bodyText: m.bodyText,
+                  clientId: m.clientId,
+                  internalDate: m.internalDate,
+                  isRead: false,
+                  hasUnsubscribe:
+                    (m.bodyHtml ? m.bodyHtml.toLowerCase().includes("unsubscribe") : false) ||
+                    (m.bodyText ? m.bodyText.toLowerCase().includes("unsubscribe") : false)
+                      ? 1
+                      : 0,
+                })
+                .run();
+              existingIds.add(m.messageId);
+              inserted.push(m);
+            } catch (err) {
+              // Best-effort: e.g. a UNIQUE race on gmail_message_id must not abort the rest.
+              console.error("[imapEmail] syncImapInbox: failed to insert a message, skipping:", err);
+            }
+          }
+        });
+
+        for (const m of inserted) {
+          // From a client or lead and recent: tell the team. Never throws.
+          notifyInboundEmail(tenantId, {
+            messageKey: m.messageId,
+            threadKey: m.threadKey,
+            fromEmail: m.from.email || null,
+            fromName: m.from.name || null,
+            subject: m.subject,
+            snippet: m.snippet,
+            clientId: m.clientId,
+            isRead: false,
+            at: m.internalDate,
+          });
+          // A reply from a lead stops their follow-ups (lib/pipeline/stage.ts).
+          // An out-of-office or other auto-reply is not a person answering: skipped.
+          if (!m.autoReply) {
+            void import("@/lib/pipeline/stage")
+              .then((mod) => mod.onLeadEmailReply(tenantId, m.from.email || null, m.internalDate, m.snippet))
+              .catch((err) => console.error("[imapEmail] lead reply hook failed:", err));
+          }
+        }
+
+        const synced = inserted.length;
         markImapSynced(tenantId);
         return { ok: true, synced };
       } finally {

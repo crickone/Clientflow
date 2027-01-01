@@ -73,6 +73,15 @@ export async function importContactsAction(input: {
   let suppressedSkipped = 0;
 
   const now = new Date();
+  const toInsert: Array<{
+    email: string;
+    name: string | null;
+    phone: string | null;
+    tags: string;
+    status: "subscribed";
+    source: string;
+    subscribedAt: Date;
+  }> = [];
 
   for (const row of rows) {
     const m = mapRow(row, mapping);
@@ -98,22 +107,29 @@ export async function importContactsAction(input: {
       continue;
     }
 
-    db.insert(contacts)
-      .values({
-        email: key,
-        name: m.name || null,
-        phone: m.phone || null,
-        tags: JSON.stringify(parseTags(m.tags)),
-        status: "subscribed",
-        source: "import",
-        subscribedAt: now,
-      })
-      .run();
+    toInsert.push({
+      email: key,
+      name: m.name || null,
+      phone: m.phone || null,
+      tags: JSON.stringify(parseTags(m.tags)),
+      status: "subscribed",
+      source: "import",
+      subscribedAt: now,
+    });
     inserted++;
     // Set updated in-loop so intra-file duplicates (same email twice in one
     // CSV) are caught on the second occurrence, not just against pre-existing
     // rows.
     emailSet.add(key);
+  }
+
+  // Batch all inserts inside one SQLite transaction (avoids 20k individual commits).
+  if (toInsert.length > 0) {
+    db.transaction((tx) => {
+      for (const item of toInsert) {
+        tx.insert(contacts).values(item).run();
+      }
+    });
   }
 
   await logActivity(

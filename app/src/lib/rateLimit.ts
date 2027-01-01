@@ -14,7 +14,10 @@ interface Bucket {
   resetAt: number;
 }
 
-const buckets = new Map<string, Bucket>();
+const gRateLimit = globalThis as unknown as { __adonisRateLimitBuckets?: Map<string, Bucket> };
+const buckets =
+  gRateLimit.__adonisRateLimitBuckets ??
+  (gRateLimit.__adonisRateLimitBuckets = new Map<string, Bucket>());
 let lastPrune = 0;
 
 /** Drop expired buckets occasionally so the map can't grow unbounded. */

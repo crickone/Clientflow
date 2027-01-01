@@ -3,8 +3,8 @@ import "server-only";
 import { and, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
-import { getSendStats } from "@/lib/marketing/sendStats";
-import type { SendStats } from "@/lib/marketing/sendStatsModel";
+import { getSendStatsByCampaign } from "@/lib/marketing/sendStats";
+import { EMPTY_SEND_STATS, type SendStats } from "@/lib/marketing/sendStatsModel";
 import { automatedTriggerLabel, linkGroup } from "./email";
 import { bucketIndex, seriesBuckets } from "./stats";
 
@@ -72,7 +72,7 @@ export type SentCampaign = { id: number; name: string; sentAtMs: number; stats: 
 
 /** Campaigns whose sentAt falls in range, newest first, each with the campaign page's live send stats (lib/marketing/sendStats). */
 export function campaignsSentIn(fromMs: number, toMs: number): SentCampaign[] {
-  return db
+  const rows = db
     .select({
       id: schema.emailCampaigns.id,
       name: schema.emailCampaigns.name,
@@ -80,8 +80,10 @@ export function campaignsSentIn(fromMs: number, toMs: number): SentCampaign[] {
     })
     .from(schema.emailCampaigns)
     .where(and(isNotNull(schema.emailCampaigns.sentAt), gte(schema.emailCampaigns.sentAt, d(fromMs)), lt(schema.emailCampaigns.sentAt, d(toMs))))
-    .all()
-    .map((c) => ({ id: c.id, name: c.name, sentAtMs: (c.sentAt as Date).getTime(), stats: getSendStats(db, [c.id]) }))
+    .all();
+  const statsById = getSendStatsByCampaign(db, rows.map((r) => r.id));
+  return rows
+    .map((c) => ({ id: c.id, name: c.name, sentAtMs: (c.sentAt as Date).getTime(), stats: statsById.get(c.id) ?? { ...EMPTY_SEND_STATS } }))
     .sort((a, b) => b.sentAtMs - a.sentAtMs);
 }
 

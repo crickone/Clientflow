@@ -84,7 +84,14 @@ export class MessageSet<T extends KeyedMessage = KeyedMessage> {
 
   add(m: T, table: RowTable): void {
     const key = fallbackKey(m);
-    const push = (map: Map<string, T[]>) => map.set(key, [...(map.get(key) ?? []), m]);
+    const push = (map: Map<string, T[]>) => {
+      let arr = map.get(key);
+      if (!arr) {
+        arr = [];
+        map.set(key, arr);
+      }
+      arr.push(m);
+    };
     if (m.providerMessageId) {
       if (!this.ids.has(m.providerMessageId)) this.ids.set(m.providerMessageId, m);
     } else push(this.keysWithoutId[table]);

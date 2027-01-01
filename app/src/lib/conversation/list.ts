@@ -57,7 +57,14 @@ const leadName = (l: { firstName: string | null; lastName: string | null; phone:
 export function listConversations(): ConversationSummary[] {
   const { conversations } = gatherConversations();
   const leadsOf = new Map<number, number[]>();
-  for (const [leadId, clientId] of leadsOwnedByClients()) leadsOf.set(clientId, [...(leadsOf.get(clientId) ?? []), leadId]);
+  for (const [leadId, clientId] of leadsOwnedByClients()) {
+    let list = leadsOf.get(clientId);
+    if (!list) {
+      list = [];
+      leadsOf.set(clientId, list);
+    }
+    list.push(leadId);
+  }
   /** The records a conversation's reads and tags may sit under: its own, and its linked leads'. */
   const recordsOf = (kind: "lead" | "client", id: number) => [{ type: kind, id }, ...(kind === "client" ? (leadsOf.get(id) ?? []).map((l) => ({ type: "lead" as const, id: l })) : [])];
 
@@ -68,7 +75,12 @@ export function listConversations(): ConversationSummary[] {
     .innerJoin(tagsTable, eq(tagsTable.id, conversationTags.tagId))
     .all()) {
     const key = `${t.ownerType}:${t.ownerId}`;
-    tagsByOwner.set(key, [...(tagsByOwner.get(key) ?? []), { label: t.label, color: t.color, isCore: t.isCore }]);
+    let list = tagsByOwner.get(key);
+    if (!list) {
+      list = [];
+      tagsByOwner.set(key, list);
+    }
+    list.push({ label: t.label, color: t.color, isCore: t.isCore });
   }
   const tagsOf = (kind: "lead" | "client", id: number): ConvTag[] => {
     const seen = new Set<string>();

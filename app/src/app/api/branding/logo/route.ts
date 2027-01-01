@@ -61,7 +61,9 @@ export async function GET(req: Request) {
       { status: 404 },
     );
   }
-  const wantShape = new URL(req.url).searchParams.get("shape") === "1";
+  const url = new URL(req.url);
+  const wantShape = url.searchParams.get("shape") === "1";
+  const versioned = Boolean(url.searchParams.get("v"));
   if (wantShape) {
     const shape = await ensureLogoShape(filePath);
     if (!shape) {
@@ -77,10 +79,9 @@ export async function GET(req: Request) {
     headers: {
       "Content-Type": contentType,
       "Content-Length": String(stat.size),
-      // The shape's URL carries the logo's mtime (?v=), so a day of private
-      // caching is safe and saves the mask + sizing <img> refetching it on
-      // every page. The logo itself stays uncached as before.
-      "Cache-Control": wantShape ? "private, max-age=86400" : "no-store",
+      // URLs carrying ?v=<mtime> or ?shape=1 are cache-busted on replacement,
+      // so private browser caching avoids re-downloading the logo on every click.
+      "Cache-Control": wantShape || versioned ? "private, max-age=86400" : "no-store",
       ...mediaSecurityHeaders(),
     },
   });
