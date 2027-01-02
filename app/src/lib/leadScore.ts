@@ -4,11 +4,11 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { onLeadScored } from "@/lib/pipeline/stage";
-import { leads, pipelineStages } from "@/lib/db/schema";
+import { activityLog, leads, pipelineStages } from "@/lib/db/schema";
 import { conversationThread, lastMessageTimes } from "@/lib/conversation";
 import { isImportedLeadSource } from "@/lib/leadImport";
 import { jevConfigured, jevDecide } from "@/lib/ai/jev";
-import { LEAD_SCORE_QUESTIONS, leadScoreState, readLeadScore, scoreDue, type LeadFacts, type LeadScore } from "@/lib/leadScoreModel";
+import { LEAD_SCORE_QUESTIONS, NEXT_STEPS, leadScoreState, readLeadScore, scoreDue, type LeadFacts, type LeadScore } from "@/lib/leadScoreModel";
 
 /**
  * Lead scores from Jev. The ticker calls scoreLeadsIfDue for each business:
@@ -63,10 +63,54 @@ export async function scoreLead(tenantId: number, leadId: number, timeoutMs = 80
   }
   const s = readLeadScore(r.answers);
   if (!s) return null;
-  getTenantDbById(tenantId).update(leads).set({ leadScore: s.score, leadNextStep: s.next, leadScoredAt: now }).where(eq(leads.id, leadId)).run();
+  const tdb = getTenantDbById(tenantId);
+  const prevRow = tdb
+    .select({ leadScore: leads.leadScore })
+    .from(leads)
+    .where(eq(leads.id, leadId))
+    .get();
+  const prevScore = prevRow?.leadScore ?? null;
+  tdb.update(leads).set({ leadScore: s.score, leadNextStep: s.next, leadScoredAt: now }).where(eq(leads.id, leadId)).run();
+
+  const inboundMsgs = facts.messages.filter((m) => m.direction === "inbound");
+  const lastInbound = inboundMsgs.length > 0 ? inboundMsgs[inboundMsgs.length - 1]!.content.trim().slice(0, 160) : null;
+  const nextInfo = NEXT_STEPS[s.next];
+  const scoreDetailParts = [
+    `AI scored readiness ${s.score}/100${prevScore != null && prevScore !== s.score ? ` (was ${prevScore})` : ""}.`,
+    `Recommended next step: ${nextInfo.label} (${nextInfo.what})`,
+    `Context: ${inboundMsgs.length} inbound / ${facts.messages.filter((m) => m.direction === "outbound").length} outbound messages${facts.interestedIn ? `, interest: ${facts.interestedIn}` : ""}.`,
+    ...(lastInbound ? [`Latest message: "${lastInbound}"`] : []),
+  ];
+  const scoreDetail = scoreDetailParts.join(" ");
+
+  // Log notable AI lead score evaluations (hot >= 70, or >= 15pt swing) so operators can see the reasoning.
+  if (s.score >= 70 || prevScore === null || Math.abs(s.score - prevScore) >= 15) {
+    try {
+      tdb
+        .insert(activityLog)
+        .values({
+          type: "ai.lead_score",
+          message: `AI scored lead ${s.score}/100 (${nextInfo.label})`,
+          meta: JSON.stringify({
+            leadId,
+            score: s.score,
+            previousScore: prevScore,
+            nextStep: s.next,
+            nextStepLabel: nextInfo.label,
+            actor: "agent",
+            source: "ai_lead_score",
+            detail: scoreDetail,
+          }),
+        })
+        .run();
+    } catch {
+      /* fail-soft */
+    }
+  }
+
   // 70 or more: the lead is showing intent, so it moves to Hot lead (forward-only).
   try {
-    await runWithTenant(tenantId, () => onLeadScored(leadId, s.score, s.next));
+    await runWithTenant(tenantId, () => onLeadScored(leadId, s.score, s.next, scoreDetail));
   } catch (err) {
     console.error(`[lead-score] tenant ${tenantId} lead ${leadId}: stage move failed:`, err);
   }

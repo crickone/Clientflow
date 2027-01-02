@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/DropdownMenu";
 import {
+  Activity,
   BarChart3,
   Binoculars,
   Building2,
@@ -184,6 +185,7 @@ function isActiveLink(
 const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
   adonis: Bot,
   home: LayoutDashboard,
+  activity: Activity,
   inbox: MessagesSquare,
   calls: Video,
   tasks: CheckSquare,

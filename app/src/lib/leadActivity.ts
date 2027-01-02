@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import { describeArrival, parseArrival } from "@/lib/arrival";
@@ -66,16 +66,93 @@ export function leadActivity(lead: Lead): LeadActivity {
     detail: [lead.campaign, arrival ? `from ${withoutAdNumber(describeArrival(arrival))}` : null].filter(Boolean).join(", ") || null,
   });
 
-  // Stage moves, by name.
+  // Stage moves, by name, enriched with exact reasoning from activity_log.
   const moves = db.select().from(schema.leadStageEvents).where(eq(schema.leadStageEvents.leadId, lead.id)).orderBy(asc(schema.leadStageEvents.at)).all();
+  const leadLogs = db
+    .select()
+    .from(schema.activityLog)
+    .where(sql`json_extract(${schema.activityLog.meta}, '$.leadId') = ${lead.id}`)
+    .orderBy(asc(schema.activityLog.createdAt))
+    .all();
+
+  const stageLogs = leadLogs.filter((l) => l.type === "pipeline.stage");
+  const usedStageLogIds = new Set<number>();
+
   if (moves.length > 0) {
-    const ids = [...new Set(moves.map((m) => m.toStageId))];
+    const ids = [...new Set(moves.flatMap((m) => (m.fromStageId != null ? [m.fromStageId, m.toStageId] : [m.toStageId])))];
     const names = new Map(db.select({ id: schema.pipelineStages.id, name: schema.pipelineStages.name }).from(schema.pipelineStages).where(inArray(schema.pipelineStages.id, ids)).all().map((s) => [s.id, s.name]));
     for (const m of moves) {
-      const name = names.get(m.toStageId);
-      if (!name) continue;
-      events.push({ key: `stage-${m.id}`, kind: "stage", at: m.at.getTime(), title: `Moved to ${name}`, detail: ACTOR[m.actor] ?? null });
+      const toName = names.get(m.toStageId);
+      if (!toName) continue;
+      const fromName = m.fromStageId != null ? names.get(m.fromStageId) ?? null : null;
+      const mAt = m.at.getTime();
+      const matchedLog = stageLogs.find((l) => !usedStageLogIds.has(l.id) && Math.abs(l.createdAt.getTime() - mAt) <= 6_000);
+      let reasonText: string | null = null;
+      let isAiSource = m.actor === "agent";
+      if (matchedLog) {
+        usedStageLogIds.add(matchedLog.id);
+        let meta: Record<string, unknown> = {};
+        try {
+          meta = matchedLog.meta ? (JSON.parse(matchedLog.meta) as Record<string, unknown>) : {};
+        } catch {
+          meta = {};
+        }
+        if (meta.source === "ai_lead_score" || meta.source === "ai_inbox_triage") isAiSource = true;
+        if (typeof meta.detail === "string" && meta.detail.trim()) {
+          reasonText = meta.detail.trim();
+        } else if (typeof meta.reason === "string" && meta.reason.trim()) {
+          reasonText = meta.reason.trim();
+        } else {
+          const colonIdx = matchedLog.message.indexOf(":");
+          if (colonIdx !== -1) reasonText = matchedLog.message.slice(colonIdx + 1).trim();
+        }
+      }
+      const actorLabel = isAiSource ? "By Adonis AI" : (ACTOR[m.actor] ?? null);
+      const detail = [actorLabel, reasonText].filter(Boolean).join(" · ") || null;
+      events.push({
+        key: `stage-${m.id}`,
+        kind: "stage",
+        at: mAt,
+        title: fromName ? `Moved from ${fromName} to ${toName}` : `Moved to ${toName}`,
+        detail,
+      });
     }
+  }
+
+  // Adonis AI proactive decisions targeting this lead (with full rationale)
+  try {
+    const aiActions = db
+      .select()
+      .from(schema.adonisActions)
+      .where(and(eq(schema.adonisActions.targetType, "lead"), eq(schema.adonisActions.targetId, String(lead.id))))
+      .orderBy(desc(schema.adonisActions.createdAt))
+      .limit(25)
+      .all();
+    for (const a of aiActions) {
+      const at = a.executedAt ?? a.decidedAt ?? a.createdAt;
+      const statusLabel =
+        a.status === "auto_executed"
+          ? "Auto-run"
+          : a.status === "approved" || a.status === "edited_approved"
+            ? "Approved"
+            : a.status === "held"
+              ? "Held by guardrail"
+              : a.status === "pending"
+                ? "Awaiting review"
+                : a.status === "failed"
+                  ? "Failed"
+                  : a.status;
+      events.push({
+        key: `adonis-${a.id}`,
+        kind: "stage",
+        at,
+        title: `Adonis AI (${statusLabel}): ${a.title}`,
+        detail: a.rationale || null,
+        failed: a.status === "failed",
+      });
+    }
+  } catch {
+    /* adonis_actions unavailable in minimal fixtures */
   }
 
   // Calls logged and booked.

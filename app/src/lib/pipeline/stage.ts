@@ -63,6 +63,12 @@ export interface StageWriteOptions {
   startFlow?: boolean;
   /** Treat a write to the column the lead is already in as entering it again (Log a call). */
   reenter?: boolean;
+  /** Short machine/human reason tag stored in activity_log.meta for the Activity & AI log. */
+  reason?: string | null;
+  /** Detailed reasoning / context (e.g. reply snippet, AI score factors, appointment info). */
+  detail?: string | null;
+  /** Explicit provenance tag when an AI subsystem (e.g. "ai_lead_score", "inbox_triage") triggered an automation move. */
+  source?: string | null;
 }
 
 /**
@@ -114,7 +120,9 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
   // An Inbox-only conversation is on no board: nothing moves it (lib/leads addToPipeline puts it on one).
   if (before?.inboxOnly) return;
   const pipelineId = leadPipelineId(leadId);
-  const stage = pipelineId == null ? undefined : listStages(pipelineId).find((s) => s.id === stageId);
+  const allStages = pipelineId == null ? [] : listStages(pipelineId);
+  const fromStage = before?.stageId != null ? allStages.find((s) => s.id === before.stageId) : undefined;
+  const stage = allStages.find((s) => s.id === stageId);
   db.update(schema.leads)
     .set({ ...stageColumns(stageId, stage), updatedAt: new Date() })
     .where(eq(schema.leads.id, leadId))
@@ -164,7 +172,18 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
   // lead id, so lead ads learn which leads become customers (conversion
   // leads, ./crmStage.ts), once per lead and stage within 30 days. Never breaks the move.
   if (stage && before?.stageId !== stageId) notifyCrmStage(leadId, stage);
-  void logActivity("pipeline.stage", note, { leadId });
+  void logActivity("pipeline.stage", note, {
+    leadId,
+    pipelineId: before?.pipelineId ?? pipelineId ?? null,
+    fromStageId: before?.stageId ?? null,
+    fromStageName: fromStage?.name ?? null,
+    toStageId: stageId,
+    toStageName: stage?.name ?? null,
+    actor,
+    ...(opts.source ? { source: opts.source } : {}),
+    ...(opts.reason ? { reason: opts.reason } : {}),
+    ...(opts.detail ? { detail: opts.detail } : {}),
+  });
 }
 
 /**
@@ -172,7 +191,12 @@ export function writeStageId(leadId: number, stageId: number, note: string, acto
  * lead is missing, the tenant has no stage for that role, or `shouldAdvance`
  * says no (lost frozen / lapsed pull-out / forward-only-by-position).
  */
-export function advanceStage(leadId: number, role: StageRole, reason?: string): boolean {
+export function advanceStage(
+  leadId: number,
+  role: StageRole,
+  reason?: string,
+  extra?: { detail?: string | null; source?: string | null },
+): boolean {
   const cur = currentStageRecord(leadId);
   if (!cur) return false;
   if (db.select({ v: schema.leads.inboxOnly }).from(schema.leads).where(eq(schema.leads.id, leadId)).get()?.v) return false;
@@ -183,7 +207,17 @@ export function advanceStage(leadId: number, role: StageRole, reason?: string): 
   const candidate = stages.find((s) => s.id === targetId);
   if (!candidate) return false;
   if (!shouldAdvance(cur, candidate)) return false;
-  writeStageId(leadId, candidate.id, `Lead moved to ${candidate.name}${reason ? `: ${reason}` : ""}`, "automation");
+  writeStageId(
+    leadId,
+    candidate.id,
+    `Lead moved to ${candidate.name}${reason ? `: ${reason}` : ""}`,
+    "automation",
+    {
+      reason: reason ?? null,
+      detail: extra?.detail ?? null,
+      source: extra?.source ?? null,
+    },
+  );
   // The engaged ("Hot lead") stage says why the card is there.
   if (role === "engaged") db.update(schema.leads).set({ hotReason: reason ?? null }).where(eq(schema.leads.id, leadId)).run();
   return true;
@@ -265,7 +299,15 @@ export function setStageToId(leadId: number, stageId: number, actor: StageActor 
   // would then show in no column of the board it is on.
   const stage = listStages(exists.pipelineId).find((s) => s.id === stageId);
   if (!stage) return;
-  writeStageId(leadId, stageId, `Lead set to ${stage.name} (manual)`, actor, opts);
+  const note =
+    actor === "agent"
+      ? `Adonis AI moved lead to ${stage.name}${opts.reason ? `: ${opts.reason}` : ""}`
+      : actor === "automation"
+        ? `Lead moved to ${stage.name}${opts.reason ? `: ${opts.reason}` : " (automation)"}`
+        : actor === "system"
+          ? `Lead moved to ${stage.name}${opts.reason ? `: ${opts.reason}` : " (system)"}`
+          : `Lead set to ${stage.name} (manual)`;
+  writeStageId(leadId, stageId, note, actor, opts);
 }
 
 export function leadIdForClient(clientId: number): number | null {
@@ -311,7 +353,14 @@ export function onInboundFromLead(leadId: number, reply?: LeadReply): void {
   });
   if (awaitingThinkingTriage) return;
   // Hot now, and only now: the assignee and the alert number are told.
-  if (advanceStage(leadId, "engaged", "replied")) alertHotLead(leadId, reply?.text ?? null);
+  const replySnippet = reply?.text?.trim()
+    ? `Inbound ${reply.channel || "message"}: "${reply.text.trim().slice(0, 220)}"`
+    : reply?.channel
+      ? `Inbound reply via ${reply.channel}`
+      : null;
+  if (advanceStage(leadId, "engaged", "replied", { detail: replySnippet, source: "inbound_reply" })) {
+    alertHotLead(leadId, reply?.text ?? null);
+  }
 }
 
 /** The inbox triage has read a lead's message: settles a waiting Thinking about it reply check. */
@@ -341,7 +390,12 @@ export function resolveThinkingReply(leadId: number, text: string, positive: boo
     } catch (err) {
       console.error(`[workflows] could not stop thinking runs for lead #${leadId}:`, err);
     }
-    if (advanceStage(leadId, "engaged", "replied")) alertHotLead(leadId, text || null);
+    const snippet = text?.trim()
+      ? `Inbox AI triaged reply as positive (wants to book or talk): "${text.trim().slice(0, 220)}"`
+      : "Inbox AI triaged reply as positive (wants to book or talk)";
+    if (advanceStage(leadId, "engaged", "replied", { detail: snippet, source: "ai_inbox_triage" })) {
+      alertHotLead(leadId, text || null);
+    }
     return;
   }
   try {
@@ -392,7 +446,12 @@ export function onInboundFromClient(clientId: number, reply?: LeadReply): boolea
   return true;
 }
 /** A fresh lead score: 70 or more moves the lead to Hot lead (forward-only). */
-export function onLeadScored(leadId: number, score: number, nextStep: string | null | undefined): void {
+export function onLeadScored(
+  leadId: number,
+  score: number,
+  nextStep: string | null | undefined,
+  detail?: string | null,
+): void {
   const source = db.select({ source: schema.leads.source }).from(schema.leads).where(eq(schema.leads.id, leadId)).get()?.source ?? null;
   const reason = hotReasonFromScore(score, nextStep, source);
   if (!reason) return;
@@ -400,7 +459,10 @@ export function onLeadScored(leadId: number, score: number, nextStep: string | n
   // about it, ...) stays there while its flow runs: only a reply or a
   // booking pulls it out, never a score.
   if (currentStageRecord(leadId)?.systemKey) return;
-  advanceStage(leadId, "engaged", reason);
+  const fullDetail =
+    detail ||
+    `AI lead score reached ${score}/100 (threshold ${HOT_SCORE}). Signal: ${reason}${nextStep ? `. Suggested next step: ${nextStep}.` : "."}`;
+  advanceStage(leadId, "engaged", reason, { detail: fullDetail, source: "ai_lead_score" });
 }
 // A booking or payment also tells Meta about every lead-ads lead linked to
 // the client (notifyCrmStageForClient), even when no card moves: a lead in
@@ -408,9 +470,9 @@ export function onLeadScored(leadId: number, score: number, nextStep: string | n
 export function onAppointmentBooked(clientId: number, status: string): void {
   const leadId = leadIdForClient(clientId);
   if (leadId) {
-    advanceStage(leadId, "booked");
-    if (status === "completed") advanceStage(leadId, "attended");
-    else if (status === "no_show") advanceStage(leadId, "no_show");
+    advanceStage(leadId, "booked", "appointment booked");
+    if (status === "completed") advanceStage(leadId, "attended", "appointment completed");
+    else if (status === "no_show") advanceStage(leadId, "no_show", "marked no-show");
   }
   notifyCrmStageForClient(clientId, "booked");
   if (status === "completed") notifyCrmStageForClient(clientId, "attended");
@@ -438,7 +500,14 @@ export function onAppointmentStatus(appointmentId: number, status: string): void
   }
   const leadId = leadIdForClient(appt.clientId);
   if (status === "completed" || status === "no_show") {
-    if (leadId) advanceStage(leadId, status === "completed" ? "attended" : "no_show");
+    if (leadId) {
+      advanceStage(
+        leadId,
+        status === "completed" ? "attended" : "no_show",
+        status === "completed" ? "appointment completed" : "appointment no-show",
+        { detail: `${appt.date} at ${appt.startTime}` },
+      );
+    }
     if (status === "completed") notifyCrmStageForClient(appt.clientId, "attended");
   }
   let therapyIds: number[] = [];
@@ -516,8 +585,8 @@ export function onPaymentRecorded(clientId: number, forLeadId?: number): void {
   // Purchases, not payment rows: a sale part-paid by a voucher is one purchase (lib/money/purchases.ts).
   const paid = purchaseCount(clientId);
   if (leadId) {
-    if (paid >= 2) advanceStage(leadId, "repeat");
-    else if (paid >= 1) advanceStage(leadId, "won");
+    if (paid >= 2) advanceStage(leadId, "repeat", `repeat purchase (#${paid})`);
+    else if (paid >= 1) advanceStage(leadId, "won", "payment recorded");
     stopWorkflowRunsForContact({ leadId }, "stopOnPurchased", "Payment recorded");
   }
   if (paid >= 1) notifyCrmStageForClient(clientId, "won", forLeadId);

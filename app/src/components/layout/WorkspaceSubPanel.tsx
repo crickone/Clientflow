@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Bell,
@@ -65,6 +66,7 @@ import {
 const SUBPANEL_ICONS: Record<SubPanelIconKey, LucideIcon> = {
   adonis: Bot,
   home: LayoutDashboard,
+  activity: Activity,
   inbox: MessagesSquare,
   calls: Video,
   tasks: CheckSquare,

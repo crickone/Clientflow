@@ -3,6 +3,7 @@ import type { Vocab } from "@/lib/vocabulary";
 export type NavIconKey =
   | "adonis"
   | "home"
+  | "activity"
   | "inbox"
   | "calls"
   | "tasks"
@@ -76,6 +77,7 @@ export const DASHBOARD_LINK_DEF: NavLinkDef = {
 
 /** Core daily destinations — flat at the top of the rail, one click away. */
 export const NAV_TOP_DEFS: NavLinkDef[] = [
+  { href: "/activity", label: "Activity log", iconKey: "activity" },
   { href: "/communication", label: "Inbox", iconKey: "inbox" },
   { href: "/calls", label: "Calls", iconKey: "calls" },
   { href: "/tasks", label: "Tasks", iconKey: "tasks" },

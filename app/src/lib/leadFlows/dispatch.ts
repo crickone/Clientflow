@@ -205,7 +205,11 @@ async function runMoveRow(ctx: DispatchContext, item: AutomationQueueRow): Promi
   if (lead.stageId !== target.id) {
     const { writeStageId } = await import("@/lib/pipeline/stage");
     const label = TRIGGER_LABELS[item.triggerKey] ?? item.triggerKey;
-    writeStageId(item.leadId, target.id, `Lead moved to ${target.name}: ${label} ended with no reply`, "automation");
+    writeStageId(item.leadId, target.id, `Lead moved to ${target.name}: ${label} ended with no reply`, "automation", {
+      reason: `${label} ended with no reply`,
+      detail: `All scheduled messages in "${label}" finished without a reply, so the lead automatically moved to ${target.name}.`,
+      source: "lead_flow",
+    });
   }
   return false;
 }

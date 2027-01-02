@@ -6,6 +6,7 @@ import type { NavIconKey } from "./navStructure";
 export type WorkspaceId =
   | "adonis"
   | "home"
+  | "activity"
   | "inbox"
   | "calls"
   | "tasks"
@@ -119,6 +120,7 @@ export function resolveActiveWorkspace(pathname: string | null | undefined): Wor
   const p = (pathname ?? "").trim();
   if (!p || p === "/" || p === "/dashboard" || p.startsWith("/dashboard/")) return "home";
   if (p === "/adonis" || p.startsWith("/adonis/")) return "adonis";
+  if (p === "/activity" || p.startsWith("/activity/")) return "activity";
   if (p === "/communication" || p.startsWith("/communication/")) return "inbox";
   if (p === "/calls" || p.startsWith("/calls/")) return "calls";
   if (p === "/tasks" || p.startsWith("/tasks/")) return "tasks";
@@ -293,6 +295,11 @@ const SUBPANEL_SECTIONS: Partial<Record<WorkspaceId, RawSubPanelSection[]>> = {
           iconKey: "upload",
           adminOnly: true,
         },
+        {
+          href: "/activity?category=pipeline",
+          label: "Pipeline & AI log",
+          iconKey: "activity",
+        },
       ],
     },
   ],
@@ -400,6 +407,7 @@ const SUBPANEL_SECTIONS: Partial<Record<WorkspaceId, RawSubPanelSection[]>> = {
         { href: "/campaigns/domains", label: "Sending domains", iconKey: "website", adminOnly: true },
         { href: "/automations", label: "Automations", iconKey: "automations", exact: true },
         { href: "/automations/sent", label: "Sent automations", iconKey: "clock" },
+        { href: "/activity", label: "Activity & AI log", iconKey: "activity" },
       ],
     },
     {
@@ -678,6 +686,17 @@ export function buildPrimaryRailWorkspaces(ctx: WorkspaceNavContext): RailWorksp
     });
   }
 
+  // 10. Activity & AI log (full-width unified audit trail across pipeline, AI, automations)
+  items.push({
+    id: "activity",
+    label: "Activity",
+    href: "/activity",
+    iconKey: "activity",
+    badge: 0,
+    hasDot: false,
+    hasShellSubPanel: false,
+  });
+
   return items;
 }
 
@@ -692,6 +711,7 @@ export function buildSubPanelForWorkspace(
 ): ResolvedSubPanel | null {
   if (
     workspaceId === "home" ||
+    workspaceId === "activity" ||
     workspaceId === "adonis" ||
     workspaceId === "inbox" ||
     workspaceId === "tasks" ||

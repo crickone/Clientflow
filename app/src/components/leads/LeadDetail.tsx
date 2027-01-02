@@ -734,6 +734,11 @@ export function LeadDetail({
                   </Link>
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem asChild>
+                <Link href={`/activity?q=${encodeURIComponent(fullName)}`}>
+                  <Sparkles size={14} /> View activity &amp; AI log
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setReplyOpen(true)}>
                 <MessageSquare size={14} /> Log a reply they gave elsewhere
               </DropdownMenuItem>
@@ -975,6 +980,9 @@ export function LeadDetail({
               <span className="ls-when">
                 Scored {lead.leadScoredAt ? relativeTime(lead.leadScoredAt) : "recently"} from their messages and details. It updates as things change.
               </span>
+              <Link href={`/activity?q=${encodeURIComponent(fullName)}`} className="lv-link" style={{ marginTop: 8 }}>
+                View AI &amp; stage log <ArrowRight size={13} />
+              </Link>
             </Card>
           )}
 

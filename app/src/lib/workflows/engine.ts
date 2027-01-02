@@ -1201,7 +1201,11 @@ async function executeSingleStep(args: {
       if (lead.stageId !== target.id) {
         const { writeStageId } = await import("@/lib/pipeline/stage");
         runAtWorkflowDepth(depth, () => {
-          writeStageId(contact.leadId!, target.id, `Moved to ${target.name} by workflow "${workflow.name}"`, "automation");
+          writeStageId(contact.leadId!, target.id, `Moved to ${target.name} by workflow "${workflow.name}"`, "automation", {
+            reason: `workflow: ${workflow.name}`,
+            detail: `Triggered by automation "${workflow.name}" (Move lead stage step).`,
+            source: "workflow",
+          });
         });
       }
       return { kind: "continue", summary: `Moved lead to "${target.name}"`, output: { stageId: target.id, stageName: target.name } };
