@@ -721,7 +721,12 @@ async function executeSingleStep(args: {
     case "filter": {
       const pass = evaluateConditions(step.config.match, step.config.conditions, evalCtx);
       if (!pass) {
-        return { kind: "stop", reason: "Filter condition not met", summary: "Stopped: filter did not match" };
+        const filterName = step.label?.trim();
+        return {
+          kind: "stop",
+          reason: filterName ? `Stopped at filter "${filterName}" (condition not met)` : "Filter condition not met",
+          summary: filterName ? `Stopped at filter "${filterName}"` : "Stopped: filter did not match",
+        };
       }
       return { kind: "continue", summary: "Filter matched" };
     }

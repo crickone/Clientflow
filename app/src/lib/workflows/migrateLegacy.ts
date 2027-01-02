@@ -88,7 +88,7 @@ function messageToStep(key: string, idx: number, m: LegacyMessage): WorkflowStep
         message: m.template,
         fallbackToEmail: isCallBooked || isAppointment,
         fallbackSubject: m.subject || "Message from {{business_name}}",
-        requireMarketingConsent: isNurture,
+        requireMarketingConsent: false,
         // Instant confirmations send immediately 24/7; reminders respect the 08:00-21:00 guard.
         respectSendingHours: !isApptConfirm,
       },
@@ -102,28 +102,9 @@ function messageToStep(key: string, idx: number, m: LegacyMessage): WorkflowStep
     config: {
       subject: m.subject || "Message from {{business_name}}",
       body: m.template,
-      requireMarketingConsent: isNurture,
+      requireMarketingConsent: false,
       includeUnsubscribe: isNurture,
       respectSendingHours: false,
-    },
-  };
-}
-
-function makeNurtureConsentFilterStep(): WorkflowStep {
-  return {
-    id: "mig_lead_nurture_consent_filter",
-    type: "filter",
-    label: "Agreed to marketing",
-    config: {
-      match: "all",
-      conditions: [
-        {
-          id: "mig_lead_nurture_consent_cond",
-          field: "marketing_consent",
-          operator: "is_true",
-          value: "",
-        },
-      ],
     },
   };
 }
@@ -135,11 +116,6 @@ function buildStepsForLegacyTrigger(
 ): WorkflowStep[] {
   const steps: WorkflowStep[] = [];
   const isBeforeEvent = key === "lead_call_booked" || key === "appointment_reminder";
-
-  // GDPR guard: Long-term nurture must ONLY run for leads who granted marketing consent
-  if (key === NURTURE_FLOW) {
-    steps.push(makeNurtureConsentFilterStep());
-  }
 
   // Group consecutive messages that share the same delayMs and use matchInterest into a branch step.
   let prevDelayMs = 0;
@@ -360,23 +336,30 @@ function mapLegacyTriggerToSpec(
   return { triggerType, triggerConfig, settings };
 }
 
-function setMarketingConsentOnWhatsAppSteps(steps: WorkflowStep[]): { changed: boolean; steps: WorkflowStep[] } {
+function clearLegacyNurtureConsentGuards(steps: WorkflowStep[]): { changed: boolean; steps: WorkflowStep[] } {
   let changed = false;
-  const next = steps.map((s): WorkflowStep => {
-    if (s.type === "send_whatsapp" && !s.config.requireMarketingConsent) {
+  const next: WorkflowStep[] = [];
+  for (const s of steps) {
+    if (s.id === "mig_lead_nurture_consent_filter") {
       changed = true;
-      return { ...s, config: { ...s.config, requireMarketingConsent: true } };
+      continue;
+    }
+    if ((s.type === "send_whatsapp" || s.type === "send_email") && s.config.requireMarketingConsent) {
+      changed = true;
+      next.push({ ...s, config: { ...s.config, requireMarketingConsent: false } } as WorkflowStep);
+      continue;
     }
     if (s.type === "branch") {
-      const y = setMarketingConsentOnWhatsAppSteps(s.config.yesSteps);
-      const n = setMarketingConsentOnWhatsAppSteps(s.config.noSteps);
+      const y = clearLegacyNurtureConsentGuards(s.config.yesSteps);
+      const n = clearLegacyNurtureConsentGuards(s.config.noSteps);
       if (y.changed || n.changed) {
         changed = true;
-        return { ...s, config: { ...s.config, yesSteps: y.steps, noSteps: n.steps } };
+        next.push({ ...s, config: { ...s.config, yesSteps: y.steps, noSteps: n.steps } });
+        continue;
       }
     }
-    return s;
-  });
+    next.push(s);
+  }
   return { changed, steps: next };
 }
 
@@ -436,7 +419,8 @@ export function repairMigratedWorkflows(): { repairedKeys: string[] } {
     }
   }
 
-  // 2. Repair lead_nurture GDPR marketing_consent filter & WA consent flags
+  // 2. Remove auto-migrated marketing_consent gate on lead_nurture (leads opt in on arrival;
+  // explicit unsubscribes, email suppressions, and Do Not Contact remain enforced).
   const nurtureRow = db
     .select()
     .from(schema.workflows)
@@ -444,21 +428,10 @@ export function repairMigratedWorkflows(): { repairedKeys: string[] } {
     .get();
   if (nurtureRow) {
     const wf = rowToWorkflow(nurtureRow);
-    const hasConsentFilter = wf.steps.some(
-      (s) =>
-        s.type === "filter" &&
-        s.config.conditions.some((c) => c.field === "marketing_consent" && c.operator === "is_true"),
-    );
-    const waFixed = setMarketingConsentOnWhatsAppSteps(wf.steps);
-    let nextSteps = waFixed.steps;
-    let changed = waFixed.changed;
-    if (!hasConsentFilter) {
-      nextSteps = [makeNurtureConsentFilterStep(), ...nextSteps];
-      changed = true;
-    }
-    if (changed) {
+    const cleaned = clearLegacyNurtureConsentGuards(wf.steps);
+    if (cleaned.changed) {
       db.update(schema.workflows)
-        .set({ stepsJson: JSON.stringify(nextSteps), updatedAt: now })
+        .set({ stepsJson: JSON.stringify(cleaned.steps), updatedAt: now })
         .where(eq(schema.workflows.id, nurtureRow.id))
         .run();
       repairedKeys.push(NURTURE_FLOW);

@@ -172,8 +172,6 @@ export function startFlow(leadId: number, triggerKey: string, opts: StartFlowOpt
   if (!def.enabled) return skip("switched off");
   if (opts.ifNotActive && alreadyRunning(leadId, triggerKey)) return skip("already running");
   if (triggerKey === CALL_BOOKED_FLOW && opts.callAt == null) return skip("no call time");
-  // Long-term nurture is marketing: only for leads who agreed to it.
-  if (triggerKey === NURTURE_FLOW && lead.marketingConsentAt == null) return skip("no marketing consent");
 
   const tenant = flowTenant();
   if (!tenant) return skip("no business");

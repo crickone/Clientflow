@@ -94,6 +94,35 @@ const ADONIS_STATUS_MAP: Record<string, { label: string; tone: ActivityTone }> =
   failed: { label: "Failed", tone: "danger" },
 };
 
+const WORKFLOW_TRIGGER_LABELS: Record<string, string> = {
+  "lead.created": "new lead arrived",
+  "lead.stage_changed": "lead moved to a new stage",
+  "lead.replied": "lead replied",
+  "lead.call_booked": "call was booked",
+  "lead.tagged": "lead tag changed",
+  "appointment.booked": "appointment was booked",
+  "appointment.completed": "appointment was completed",
+  "appointment.no_show": "appointment was marked no-show",
+  "appointment.cancelled": "appointment was cancelled",
+  "client.created": "new client was created",
+  "client.birthday": "client birthday",
+  "client.checkin_submitted": "client submitted a check-in",
+  "client.qa_submitted": "client completed Q&A form",
+  "client.plan_assigned": "plan was assigned",
+  "checkout.abandoned": "checkout was abandoned",
+  "payment.received": "payment was received",
+  "payment.failed": "payment failed",
+  "membership.started": "membership started",
+  "membership.cancelled": "membership cancelled",
+  "class.booked": "class was booked",
+  "class.cancelled": "class booking was cancelled",
+  "class.no_show": "class marked no-show",
+  "voucher.purchased": "gift voucher was purchased",
+  "form.submitted": "form was submitted",
+  "webhook.received": "inbound webhook received",
+  manual: "manual enrolment",
+};
+
 const WORKFLOW_STATUS_MAP: Record<string, { label: string; tone: ActivityTone }> = {
   active: { label: "Running", tone: "info" },
   waiting: { label: "Waiting", tone: "info" },
@@ -657,6 +686,30 @@ export function listActivityFeed(opts?: {
       .limit(200)
       .all();
 
+    // Grab the latest step log per run so stopped/failed runs explain the exact step (e.g. filter name)
+    const lastStepByRun = new Map<number, { stepType: string; stepLabel: string | null; summary: string | null }>();
+    if (runs.length > 0) {
+      for (const sl of db
+        .select({
+          runId: schema.workflowStepLogs.runId,
+          stepType: schema.workflowStepLogs.stepType,
+          stepLabel: schema.workflowStepLogs.stepLabel,
+          summary: schema.workflowStepLogs.summary,
+        })
+        .from(schema.workflowStepLogs)
+        .orderBy(desc(schema.workflowStepLogs.id))
+        .limit(600)
+        .all()) {
+        if (!lastStepByRun.has(sl.runId)) {
+          lastStepByRun.set(sl.runId, {
+            stepType: sl.stepType,
+            stepLabel: sl.stepLabel ?? null,
+            summary: sl.summary ?? null,
+          });
+        }
+      }
+    }
+
     for (const r of runs) {
       const wf = wfById.get(r.workflowId);
       const wfName = wf?.name ?? `Automation #${r.workflowId}`;
@@ -667,9 +720,21 @@ export function listActivityFeed(opts?: {
         (r.clientId != null ? clientNameById.get(r.clientId) ?? null : null);
       const personHref =
         r.leadId != null ? `/leads/${r.leadId}` : r.clientId != null ? `/clients/${r.clientId}` : null;
+      const lastStep = lastStepByRun.get(r.id);
+      const humanTrigger = r.triggerEvent
+        ? (WORKFLOW_TRIGGER_LABELS[r.triggerEvent] ?? r.triggerEvent.replace(/[._]/g, " "))
+        : null;
+      let humanStop = r.stopReason ?? null;
+      if (
+        humanStop === "Filter condition not met" &&
+        lastStep?.stepType === "filter" &&
+        lastStep.stepLabel
+      ) {
+        humanStop = `Stopped at filter "${lastStep.stepLabel}" (condition not met)`;
+      }
       const reasonParts: string[] = [];
-      if (r.triggerEvent) reasonParts.push(`Triggered by ${r.triggerEvent}`);
-      if (r.stopReason) reasonParts.push(`Reason: ${r.stopReason}`);
+      if (humanTrigger) reasonParts.push(`Triggered when ${humanTrigger}`);
+      if (humanStop) reasonParts.push(humanStop);
       if (r.error) reasonParts.push(`Error: ${r.error}`);
 
       entries.push({
@@ -679,7 +744,7 @@ export function listActivityFeed(opts?: {
         actor: "automation",
         eventType: "workflow.run",
         eventLabel: "Automation run",
-        summary: `${wfName}${r.stopReason ? ` (${r.stopReason})` : ""}`,
+        summary: `${wfName}${humanStop ? ` — ${humanStop}` : ""}`.replace(" — ", ": "),
         reasoning: reasonParts.join(" · ") || null,
         fromStage: null,
         toStage: null,

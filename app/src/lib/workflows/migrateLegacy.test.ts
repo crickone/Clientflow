@@ -103,25 +103,25 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(initialQa && initialQa.steps.length >= 1, "initial_qa_form migrates with >=1 step");
       assert.equal(initialQa.steps[0]?.type, "send_client_chat", "initial_qa_form uses send_client_chat");
 
-      // GDPR: lead_nurture prepends marketing_consent filter & guards all WhatsApp steps
+      // lead_nurture does not add a marketing_consent gate (new leads opt in on arrival;
+      // unsubscribes and Do Not Contact still halt sends, and emails keep includeUnsubscribe).
       const nurture = getWorkflowBySlugOrId("lead_nurture");
       assert.ok(nurture, "lead_nurture migrated");
-      assert.equal(nurture.steps[0]?.type, "filter", "lead_nurture starts with marketing_consent filter");
-      if (nurture.steps[0]?.type === "filter") {
-        assert.equal(nurture.steps[0].config.conditions[0]?.field, "marketing_consent");
-        assert.equal(nurture.steps[0].config.conditions[0]?.operator, "is_true");
-      }
-      const checkAllWaGuarded = (steps: typeof nurture.steps): void => {
+      assert.notEqual(nurture.steps[0]?.type, "filter", "lead_nurture does not prepend a consent filter");
+      const checkNoConsentGate = (steps: typeof nurture.steps): void => {
         for (const st of steps) {
-          if (st.type === "send_whatsapp") {
-            assert.equal(st.config.requireMarketingConsent, true, `WA step ${st.id} requires marketing consent`);
+          if (st.type === "send_whatsapp" || st.type === "send_email") {
+            assert.equal(st.config.requireMarketingConsent, false, `step ${st.id} does not gate on marketing consent`);
+            if (st.type === "send_email") {
+              assert.equal(st.config.includeUnsubscribe, true, `email step ${st.id} keeps unsubscribe link`);
+            }
           } else if (st.type === "branch") {
-            checkAllWaGuarded(st.config.yesSteps);
-            checkAllWaGuarded(st.config.noSteps);
+            checkNoConsentGate(st.config.yesSteps);
+            checkNoConsentGate(st.config.noSteps);
           }
         }
       };
-      checkAllWaGuarded(nurture.steps);
+      checkNoConsentGate(nurture.steps);
 
       // appointment_reminder preserves 08:00-21:00 sending hours guard; appointment_confirmed sends always
       const apptRem = getWorkflowBySlugOrId("appointment_reminder");
@@ -205,7 +205,20 @@ const requireLocal = createRequire(import.meta.url);
       db.update(schema.workflows)
         .set({
           stepsJson: JSON.stringify([
-            { id: "mig_lead_nurture_msg_0", type: "send_whatsapp", config: { message: "Promo!" } },
+            {
+              id: "mig_lead_nurture_consent_filter",
+              type: "filter",
+              label: "Agreed to marketing",
+              config: {
+                match: "all",
+                conditions: [{ id: "c1", field: "marketing_consent", operator: "is_true", value: "" }],
+              },
+            },
+            {
+              id: "mig_lead_nurture_msg_0",
+              type: "send_whatsapp",
+              config: { message: "Promo!", requireMarketingConsent: true },
+            },
           ]),
         })
         .where(eq(schema.workflows.legacyTriggerKey, "lead_nurture"))
@@ -231,7 +244,7 @@ const requireLocal = createRequire(import.meta.url);
       assert.ok(rep1.repairedKeys.includes("lead_nurture"));
       assert.ok(rep1.repairedKeys.includes("appointment_reminder"));
       assert.equal(getWorkflowBySlugOrId("client_check_in")?.steps[0]?.type, "send_client_chat");
-      assert.equal(getWorkflowBySlugOrId("lead_nurture")?.steps[0]?.type, "filter");
+      assert.equal(getWorkflowBySlugOrId("lead_nurture")?.steps[0]?.type, "send_whatsapp");
       assert.equal(getWorkflowBySlugOrId("appointment_reminder")?.settings.respectSendingHours, true);
 
       const rep2 = repairMigratedWorkflows();

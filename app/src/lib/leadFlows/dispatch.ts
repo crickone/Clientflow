@@ -121,17 +121,18 @@ async function sendEmailRow(ctx: DispatchContext, item: AutomationQueueRow): Pro
   const subject = item.subject || `A message from ${ctx.businessName}`;
   let bodyHtml = textToParagraphs(item.body);
   let text = item.body;
-  // Long-term nurture is marketing: still agreed to, and every email carries the signed unsubscribe link.
+  // Long-term nurture carries the signed unsubscribe link on every email.
+  // Explicit unsubscribes/suppressions and Do Not Contact are enforced above.
   if (item.triggerKey === NURTURE_FLOW) {
     const lead = item.leadId == null
       ? undefined
       : ctx.tdb
-          .select({ marketingConsentAt: schema.leads.marketingConsentAt, firstName: schema.leads.firstName, lastName: schema.leads.lastName, phone: schema.leads.phone })
+          .select({ doNotContact: schema.leads.doNotContact, firstName: schema.leads.firstName, lastName: schema.leads.lastName, phone: schema.leads.phone })
           .from(schema.leads)
           .where(eq(schema.leads.id, item.leadId))
           .get();
-    if (!lead || lead.marketingConsentAt == null) {
-      markRow(ctx.tdb, item.id, { status: "cancelled", error: "Not sent: no marketing consent." });
+    if (!lead || lead.doNotContact) {
+      markRow(ctx.tdb, item.id, { status: "cancelled", error: "Not sent: contact opted out (Do Not Contact)." });
       return false;
     }
     let url: string;

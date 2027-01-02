@@ -205,7 +205,17 @@ export function upsertLead(input: NormalizedLeadInput, opts: { skipRecentDmLeads
     ...(stage ? { stageId: stage.id } : {}),
     inboxOnly: input.inboxOnly === true,
   });
-  if (input.marketingConsent) recordIntakeConsent(lead.id, input.marketingConsent);
+  const consentSource: ConsentSource | null =
+    input.marketingConsent !== undefined
+      ? input.marketingConsent
+      : input.inboxOnly
+        ? null
+        : source === "manual"
+          ? "staff"
+          : source === "api"
+            ? "api"
+            : "form";
+  if (consentSource) recordIntakeConsent(lead.id, consentSource, { liftUnsubscribe: false });
   if (!lead.inboxOnly) {
     welcomeLead(lead, input.actor);
     // A lead-ads lead's first column is its first conversion-lead stage (pipeline/crmStage.ts).

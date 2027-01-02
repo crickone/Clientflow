@@ -117,6 +117,10 @@ export function setLeadMarketingConsent(
 export function withdrawConsentOnStopReply(leadId: number, text: string): boolean {
   if (!isStopReply(text)) return false;
   try {
+    db.update(schema.leads)
+      .set({ doNotContact: true })
+      .where(eq(schema.leads.id, leadId))
+      .run();
     return setLeadMarketingConsent(leadId, false, "api").ok;
   } catch (err) {
     console.error(`[lead flows] consent for lead #${leadId} not withdrawn:`, err);

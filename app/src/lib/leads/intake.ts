@@ -316,18 +316,27 @@ function leadInputFor(e: Enquiry, now: number): NormalizedLeadInput {
   };
   switch (e.channel) {
     case "lead_ad":
-      return withMarketingCampaign({ ...base, source: "facebook", sourceLeadId: e.metaLeadId }, e, now);
+      return withMarketingCampaign({ ...base, marketingConsent: e.consent ?? "form", source: "facebook", sourceLeadId: e.metaLeadId }, e, now);
     case "inbound_integration": {
-      const input = { ...base, source: e.source ?? undefined, sourceLeadId: e.providerRef };
+      const input = { ...base, marketingConsent: e.consent ?? "api", source: e.source ?? undefined, sourceLeadId: e.providerRef };
       return (input.source ?? "").trim() === "facebook" ? withMarketingCampaign(input, e, now) : input;
     }
-    case "website_form": {
-      // Stable key, so a double-click or a second enquiry from the same contact lands on one card.
-      const contactKey = (p.email || p.phone || "").toLowerCase().replace(/\s+/g, "");
-      return { ...base, source: "website", sourceLeadId: `website:${contactKey}`, campaign: "Website enquiry" };
-    }
+    case "website_form":
+      return {
+        ...base,
+        marketingConsent: e.consent ?? "form",
+        source: "website",
+        sourceLeadId: `website:${(p.email || p.phone || "").toLowerCase().replace(/\s+/g, "")}`,
+        campaign: "Website enquiry",
+      };
     case "campaign_signup":
-      return { ...base, source: "landing", sourceLeadId: `landing:${e.campaignId}:${(p.email || p.phone || "").toLowerCase()}`, pipelineId: campaignBoard(e.campaignId) };
+      return {
+        ...base,
+        marketingConsent: e.consent ?? "form",
+        source: "landing",
+        sourceLeadId: `landing:${e.campaignId}:${(p.email || p.phone || "").toLowerCase()}`,
+        pipelineId: campaignBoard(e.campaignId),
+      };
     case "checkout":
       return { ...base, source: "checkout", sourceLeadId: `checkout:${e.offerId}:${p.email ?? p.phone}` };
     case "voucher_checkout":

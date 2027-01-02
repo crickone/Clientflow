@@ -50,7 +50,6 @@ export function placeImportedRun(leadId: number, plan: ImportedRunPlan, now: num
   const lead = db.select().from(schema.leads).where(eq(schema.leads.id, leadId)).get();
   if (!lead) return skip("no such lead");
   if (lead.doNotContact) return skip("do not contact");
-  if (plan.triggerKey === NURTURE_FLOW && lead.marketingConsentAt == null) return skip("no marketing consent");
   const tenant = flowTenant();
   if (!tenant) return skip("no business");
 

@@ -46,15 +46,12 @@ const requireLocal = createRequire(import.meta.url);
       ok(!isConsentYes(false) && !isConsentYes("no") && !isConsentYes(undefined) && !isConsentYes(""), "and nothing else");
 
       const { lead } = upsertLead({ source: "manual", fullName: "Con Sent", email: "consent@example.com", phone: "+353870000006" });
-      ok(runs.startFlow(lead.id, "lead_nurture").skipped === "no marketing consent", "no consent: no nurture");
-
-      ok(consent.setLeadMarketingConsent(lead.id, true, "staff").ok, "staff records a yes");
-      ok(getLead(lead.id)!.marketingConsentAt === WED_10 && getLead(lead.id)!.marketingConsentSource === "staff", "when and how are kept");
+      ok(getLead(lead.id)!.marketingConsentAt === WED_10 && getLead(lead.id)!.marketingConsentSource === "staff", "new lead opts in automatically");
       const contact = tdb.select().from(schema.contacts).where(sql`lower(${schema.contacts.email}) = 'consent@example.com'`).get();
       ok(!!contact && JSON.parse(contact.tags ?? "[]").includes("leads") && contact.status === "subscribed", "the address joins Contacts, tagged leads");
 
       // The nurture email carries the signed unsubscribe link.
-      ok(runs.startFlow(lead.id, "lead_nurture").runId != null, "with consent, nurture starts");
+      ok(runs.startFlow(lead.id, "lead_nurture").runId != null, "nurture starts automatically for opted-in lead");
       await dispatchDueAutomationQueue(s.tid, WED_10, "http://app.test");
       const email = fake.sent.find((x) => x.to === "email");
       ok(!!email, "the first nurture email went");
@@ -117,15 +114,16 @@ const requireLocal = createRequire(import.meta.url);
       // A replayed post (same source and sourceLeadId) never lifts the person's own unsubscribe.
       const replay = { source: "website", sourceLeadId: "website:replay@example.com", fullName: "Re Play", email: "replay@example.com" };
       const { lead: first } = upsertLead(replay);
-      ok(getLead(first.id)!.marketingConsentAt === null, "no consent on the first post");
+      ok(getLead(first.id)!.marketingConsentAt !== null, "new website lead opts in automatically");
       suppress(s.tid, "replay@example.com", "unsubscribe");
+      ok(getLead(first.id)!.marketingConsentAt === null, "unsubscribe clears consent");
       const again = upsertLead({ ...replay, marketingConsent: "api" });
       ok(!again.created && again.lead.id === first.id, "the re-post is the same lead");
       ok(getLead(first.id)!.marketingConsentAt === null, "a re-post with a yes leaves consent empty after an unsubscribe");
       ok(!!tdb.select().from(schema.suppressions).where(sql`lower(${schema.suppressions.email}) = 'replay@example.com'`).get(), "and the unsubscribe stays");
 
       // An operator's do-not-email is never lifted by a yes.
-      const { lead: manual } = upsertLead({ source: "manual", fullName: "Do Notmail", email: "manual@example.com" });
+      const { lead: manual } = upsertLead({ source: "manual", fullName: "Do Notmail", email: "manual@example.com", marketingConsent: null });
       suppress(s.tid, "manual@example.com", "manual");
       ok(!consent.setLeadMarketingConsent(manual.id, true, "api").ok, "an api yes cannot lift a manual suppression");
       ok(!consent.setLeadMarketingConsent(manual.id, true, "form").ok, "nor a form yes");
