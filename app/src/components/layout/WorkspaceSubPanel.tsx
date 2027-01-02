@@ -3,120 +3,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  Bell,
-  Binoculars,
-  BookUser,
-  Bot,
-  Building2,
-  Calendar,
-  CalendarClock,
-  CalendarDays,
-  CalendarRange,
-  CheckSquare,
-  Clapperboard,
-  ClipboardCheck,
-  ClipboardList,
-  Clock,
-  CreditCard,
-  Dumbbell,
-  FileText,
-  Filter,
-  Gift,
-  Globe,
-  GraduationCap,
-  LayoutDashboard,
-  Lock,
-  Megaphone,
-  MessageCircle,
-  MessagesSquare,
-  Package as PackageIcon,
-  PanelLeftClose,
-  Plug,
-  Plus,
-  ReceiptText,
-  Rocket,
-  Salad,
-  Send,
-  Settings as SettingsIcon,
-  Shield,
-  ShoppingBag,
-  Smartphone,
-  Sparkles,
-  Store,
-  Target,
-  Trophy,
-  Upload,
-  UserCog,
-  Users,
-  Video,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { PanelLeftClose, Plus } from "lucide-react";
 
-import {
-  isSubPanelItemActive,
-  type ResolvedSubPanel,
-  type SubPanelIconKey,
-} from "@/lib/ui/workspaceNav";
-
-const SUBPANEL_ICONS: Record<SubPanelIconKey, LucideIcon> = {
-  adonis: Bot,
-  home: LayoutDashboard,
-  activity: Activity,
-  inbox: MessagesSquare,
-  calls: Video,
-  tasks: CheckSquare,
-  leads: Sparkles,
-  people: Users,
-  contacts: BookUser,
-  appointments: CalendarDays,
-  timetable: CalendarRange,
-  diary: CalendarClock,
-  reports: BarChart3,
-  campaigns: Megaphone,
-  outreach: Building2,
-  contentStudio: Clapperboard,
-  ads: Target,
-  broadcasts: Send,
-  whatsapp: MessageCircle,
-  automations: Zap,
-  website: Globe,
-  competitors: Binoculars,
-  calendar: Calendar,
-  programmes: GraduationCap,
-  nutrition: Salad,
-  workouts: Dumbbell,
-  forms: ClipboardList,
-  attendance: ClipboardCheck,
-  commerce: ShoppingBag,
-  receipts: ReceiptText,
-  memberships: CreditCard,
-  packagePlans: PackageIcon,
-  bundles: PackageIcon,
-  vouchers: Gift,
-  settings: SettingsIcon,
-  staff: UserCog,
-  clientApp: Smartphone,
-  training: GraduationCap,
-  setup: Rocket,
-  squads: Shield,
-  fixtures: Trophy,
-  upload: Upload,
-  filter: Filter,
-  billing: CreditCard,
-  business: Store,
-  connections: Plug,
-  notifications: Bell,
-  lock: Lock,
-  sparkle: Sparkles,
-  clock: Clock,
-  alert: AlertTriangle,
-  transcript: FileText,
-};
+import { getNavIcon } from "@/components/layout/NavIcon";
+import { isSubPanelItemActive, type ResolvedSubPanel } from "@/lib/ui/navigation";
 
 function SubPanelLinks({ panel }: { panel: ResolvedSubPanel }) {
   const pathname = usePathname();
@@ -129,7 +19,7 @@ function SubPanelLinks({ panel }: { panel: ResolvedSubPanel }) {
           {section.title && <div className="macro-subpanel-heading">{section.title}</div>}
           <div className="macro-subpanel-list">
             {section.items.map((item) => {
-              const Icon = SUBPANEL_ICONS[item.iconKey] ?? Sparkles;
+              const Icon = getNavIcon(item.iconKey);
               const active = isSubPanelItemActive(item, pathname, searchParams);
               return (
                 <Link

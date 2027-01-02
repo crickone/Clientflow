@@ -1,5 +1,5 @@
 import "server-only";
-import { isTriggerEnabled } from "@/lib/automations/nurture";
+import { isTriggerEnabled } from "@/lib/leadFlows/flowModel";
 
 import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 

@@ -2,9 +2,7 @@ import "server-only";
 
 import { getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { addMessage } from "@/lib/leads";
-import { leadPipelineIdOnConn } from "@/lib/pipeline/pipelineRepo";
-import { setStageToId } from "@/lib/pipeline/stage";
-import { listStagesOnConn } from "@/lib/pipeline/stageRepo";
+import { pipelineWith, type StageRole } from "@/lib/pipeline";
 import { completeCall, getCall, resolveProviderCall, type VoiceCallStatus } from "./calls";
 import { getCallFlowForTenant } from "./flow";
 import { billedMinutesFor } from "./pricing";
@@ -117,10 +115,11 @@ export function finalizeVoiceCall(input: FinalizeVoiceCallInput): { ok: true; fi
       const flow = getCallFlowForTenant(resolved.tenantId);
       if (flow.onAnsweredStageRole) {
         try {
-          const stage = listStagesOnConn(tdb, leadPipelineIdOnConn(tdb, call.leadId) ?? undefined).find(
-            (st) => st.role === flow.onAnsweredStageRole,
+          pipelineWith({ db: tdb, tenantId: resolved.tenantId }).moveLead(
+            call.leadId,
+            { role: flow.onAnsweredStageRole as StageRole },
+            { actor: "automation" },
           );
-          if (stage) setStageToId(call.leadId, stage.id, "automation");
         } catch (err) {
           console.error("[voice complete] could not advance lead stage:", err);
         }

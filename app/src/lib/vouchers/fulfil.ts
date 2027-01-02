@@ -7,14 +7,11 @@ import { activityLog, giftVouchers, leads, leadSourceRefs, voucherOrders, type V
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { formatRegionalMoney, regionalDateIso } from "@/lib/locale/region";
 import { getTenantRegionFor } from "@/lib/locale/regionStore";
-import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { activeVoucherCampaign } from "@/lib/campaigns/scoreboardData";
 import { enquiryArrived } from "@/lib/leads/intake";
 import { WON_ROLES } from "@/lib/pipeline/roles";
-import { currentStageRecord, leadIdForClient, writeStageId } from "@/lib/pipeline/stage";
-import { resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
-import { stopLeadSequenceWorkflowRuns, stopWorkflowRunsForContact } from "@/lib/workflows/engine";
-import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { currentStageRecord, leadIdForClient, resolveStageIdByRole, writeStageId } from "@/lib/pipeline";
+import { emitAutomationEvent, stopAutomations } from "@/lib/workflows";
 import { logActivity } from "@/lib/queries";
 import { notifyVoucherSale } from "@/lib/notifications/notify";
 import type { CheckoutSession } from "@/lib/stripe/api";
@@ -39,8 +36,8 @@ import { deliverGift, sendReceipt, voucherWhatsApp, type VoucherWhatsApp } from 
 import { recordMoney } from "@/lib/money/record";
 import { queueVoucherPurchase } from "@/lib/facebook/capi";
 import { externalIdFor } from "@/lib/facebook/capiModel";
-import { arrivalToInherit, parseArrival } from "@/lib/arrival";
-import { findEarlierArrivals } from "@/lib/arrivalInherit";
+import { parseArrival } from "@/lib/arrival";
+import { resolveInheritedArrival } from "@/lib/attribution";
 
 export type FulfilStatus = "fulfilled" | "already" | "unpaid" | "not_found" | "mismatch";
 
@@ -152,17 +149,15 @@ export async function fulfilVoucherCheckout(
     // A returning buyer (from an abandoned-checkout email, Meta Lead Ad, or
     // earlier website visit) inherits their latest traced arrival within 30 days.
     try {
-      const inherited = arrivalToInherit(
-        parseArrival(paidBeforeInherit.arrival),
-        findEarlierArrivals({
-          email: paidBeforeInherit.buyerEmail,
-          phone: paidBeforeInherit.buyerPhone,
-          clientId: voucher.purchaserClientId,
-          excludeVoucherOrderId: paidBeforeInherit.id,
-          now,
-        }),
+      const { inherited } = resolveInheritedArrival({
+        own: parseArrival(paidBeforeInherit.arrival),
+        fullName: paidBeforeInherit.buyerName,
+        email: paidBeforeInherit.buyerEmail,
+        phone: paidBeforeInherit.buyerPhone,
+        clientId: voucher.purchaserClientId,
+        excludeVoucherOrderId: paidBeforeInherit.id,
         now,
-      );
+      });
       if (inherited) {
         db.update(voucherOrders)
           .set({ arrival: JSON.stringify(inherited) })
@@ -184,7 +179,7 @@ export async function fulfilVoucherCheckout(
       valueEur: order.valueCents / 100,
       therapyName: therapyName(order.therapyId),
     });
-    await emitWorkflowEvent({
+    await emitAutomationEvent({
       type: "offer.purchased",
       clientId: voucher.purchaserClientId ?? null,
       leadId:
@@ -298,22 +293,12 @@ export async function recordVoucherSaleOnCampaignBoard(
         .from(leads)
         .where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`)
         .all()) {
-        cancelSequences(a.id, ["checkout_abandoned"]);
-        try {
-          stopWorkflowRunsForContact({ leadId: a.id }, "stopOnPurchased", "Completed voucher purchase");
-          stopLeadSequenceWorkflowRuns(a.id, "Completed voucher purchase", { only: ["checkout_abandoned"] });
-        } catch (err) {
-          console.error(`[vouchers] could not stop checkout workflow runs for lead #${a.id}:`, err);
-        }
+        stopAutomations({ kind: "contact", leadId: a.id, scope: "checkout_only" }, "Completed voucher purchase");
+        stopAutomations({ kind: "contact", leadId: a.id, scope: "purchased" }, "Completed voucher purchase");
       }
       if (leadId != null) {
-        cancelSequences(leadId, ["checkout_abandoned"]);
-        try {
-          stopWorkflowRunsForContact({ leadId }, "stopOnPurchased", "Completed voucher purchase");
-          stopLeadSequenceWorkflowRuns(leadId, "Completed voucher purchase", { only: ["checkout_abandoned"] });
-        } catch (err) {
-          console.error(`[vouchers] could not stop checkout workflow runs for lead #${leadId}:`, err);
-        }
+        stopAutomations({ kind: "contact", leadId, scope: "checkout_only" }, "Completed voucher purchase");
+        stopAutomations({ kind: "contact", leadId, scope: "purchased" }, "Completed voucher purchase");
       }
     }
     return { leadId };
@@ -366,8 +351,7 @@ export async function recoverAbandonedVoucherCheckout(tenantId: number, session:
         arrival: parseArrival(order.arrival),
       });
       const voucherLink = `${order.siteUrl.replace(/\/+$/, "")}/vouchers`;
-      enrolLeadInSequence(lead, "checkout_abandoned", { offerName: `${title} gift voucher`, offerLink: voucherLink });
-      await emitWorkflowEvent({
+      await emitAutomationEvent({
         type: "checkout.abandoned",
         leadId: lead.id,
         entityKey: `voucher_order:${order.id}`,

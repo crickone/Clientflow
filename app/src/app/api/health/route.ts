@@ -23,10 +23,12 @@ let tickerBooted = false;
 export async function GET() {
   if (!tickerBooted && process.env.NEXT_RUNTIME === "nodejs") {
     tickerBooted = true;
-    void import("@/lib/dispatch/ticker").catch((err) => {
-      tickerBooted = false;
-      console.error("[health] dispatch ticker boot failed:", err);
-    });
+    void import("@/lib/jobs/boot")
+      .then((m) => m.ensureBackgroundJobsStarted())
+      .catch((err) => {
+        tickerBooted = false;
+        console.error("[health] background jobs boot failed:", err);
+      });
   }
   try {
     controlSqlite.prepare("SELECT 1").get();

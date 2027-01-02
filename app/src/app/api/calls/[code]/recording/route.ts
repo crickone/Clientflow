@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { guard } from "@/lib/api/guard";
 import { getCurrentMembership } from "@/lib/auth";
-import { saveAndTranscribeCallRecording } from "@/lib/calls/store";
+import { processCallRecording } from "@/lib/calls";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +51,7 @@ export async function POST(
   }
 
   const audioBytes = Buffer.from(await audio.arrayBuffer());
-  const res = await saveAndTranscribeCallRecording({
+  const res = await processCallRecording({
     tenantId: m.tenant.id,
     code,
     audioBytes,

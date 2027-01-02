@@ -60,20 +60,16 @@ import { ImpersonationBanner } from "@/components/layout/ImpersonationBanner";
 import { TenantTabGuard } from "@/components/layout/TenantTabGuard";
 import { UpdateWatcher } from "@/components/system/UpdateWatcher";
 import { BUILD_ID } from "@/lib/buildId";
-// Side-effect import: boots the daily automation scheduler (birthdays etc.) on
-// the server. This is a nodejs-only server component, so better-sqlite3 stays
-// out of the edge bundle. Guarded internally against duplicate timers.
-import "@/lib/automations/scheduler";
-// The voice dialler's own minute-granularity loop (self-starting, like the
-// scheduler above). Separate timer on purpose: speed-to-lead is the point of
-// automatic calling, and a daily tick would make it a different product.
+// Single background-job boot coordinator (dispatch ticker, daily automations,
+// nightly backup, daily lapse) plus explicit one-time site seeding. Guarded via
+// globalThis and skipped during `next build`; every timer is `.unref()`'d.
+import { ensureBackgroundJobsStarted, ensureSitesSeeded } from "@/lib/jobs/boot";
+// The voice dialler's own minute-granularity loop.
 import "@/lib/voice/runner";
-// The dispatch ticker: scheduled email campaigns, scheduled social posts and
-// the campaign nurture sequence, sent when their time comes. Self-starts on
-// import, same as the two above.
-import "@/lib/dispatch/ticker";
 // Hourly health snapshots + platform alert sync for the console (Tier 1).
 import "@/lib/platform/healthScheduler";
+ensureBackgroundJobsStarted();
+ensureSitesSeeded();
 import { CHROME_FONT_VARS, MEMBER_FONT_VARS } from "../fonts";
 import { STUDIO_FONT_VARS } from "../studioFonts";
 import { TOOL_STEP_LABELS } from "@/lib/assistant/tools";

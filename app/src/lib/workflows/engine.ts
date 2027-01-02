@@ -32,10 +32,7 @@ import {
   type SendingWindow,
 } from "@/lib/leadFlows/sendingWindow";
 import { getLeadFlowSettingsForTenant } from "@/lib/leadFlows/settings";
-import { getFlowTransport } from "@/lib/leadFlows/transport";
-import { sendReply } from "@/lib/chat";
-import { flowNow } from "@/lib/leadFlows/clock";
-import { isWhatsAppConfigured } from "@/lib/whatsapp/config";
+import { automationNow, captureAutomationPorts, getAutomationDelivery, withAutomationPorts, type WhatsAppRecipient } from "./ports";
 
 import {
   defaultSettingsForTrigger,
@@ -127,6 +124,10 @@ export interface WorkflowRunContextData {
   manualOverride?: Partial<WorkflowEvalContext>;
   /** Internal: set by a before_event delay so a late wake-up after eventAt skips the reminder. */
   pendingNotAfter?: { stepId: string; notAfter: number } | null;
+  /** Internal: flipped true when a WhatsApp send is recipient-undeliverable; routes remaining WA steps to Email. */
+  whatsappFallbackToEmail?: boolean;
+  /** Internal: step IDs whose WhatsApp undeliverable fallback has already been applied (idempotency). */
+  whatsappUndeliveredStepIds?: string[];
 }
 
 export interface StartRunInput {
@@ -244,7 +245,7 @@ export function loadWorkflowContactContext(
 ): { contact: LoadedContact; evalCtx: WorkflowEvalContext } {
   const profile = getBusinessProfileForTenant(tenantId);
   const tz = resolveWorkflowTimeZone(tenantId, opts.workflow?.settings);
-  const now = opts.now ?? flowNow();
+  const now = opts.now ?? automationNow();
   const lp = localParts(now, tz);
   const hh = String(Math.floor(lp.minutes / 60)).padStart(2, "0");
   const mm = String(lp.minutes % 60).padStart(2, "0");
@@ -493,6 +494,7 @@ function insertStepLog(input: {
   summary: string;
   output?: unknown;
   error?: string | null;
+  providerMessageId?: string | null;
   now: number;
 }): void {
   const catalogLabel = (STEP_CATALOG_MAP as Record<string, { label: string } | undefined>)[input.step.type]?.label;
@@ -507,6 +509,7 @@ function insertStepLog(input: {
       summary: input.summary.slice(0, 300),
       outputJson: input.output !== undefined ? JSON.stringify(input.output).slice(0, 4000) : null,
       error: input.error ? input.error.slice(0, 500) : null,
+      providerMessageId: input.providerMessageId ?? null,
       executedAt: input.now,
     })
     .run();
@@ -575,6 +578,8 @@ type StepOutcome =
       output?: unknown;
       status?: "ok" | "skipped" | "failed";
       error?: string | null;
+      providerMessageId?: string | null;
+      contextDirty?: boolean;
       mutateLeadId?: number;
       mutateContact?: { name?: string | null; email?: string | null; phone?: string | null };
       virtualMutation?: (contact: LoadedContact, evalCtx: WorkflowEvalContext) => void;
@@ -885,34 +890,48 @@ async function executeSingleStep(args: {
         };
       }
 
-      const transport = getFlowTransport();
-      const canWhatsApp = Boolean(contact.phone) && transport.whatsAppConnected();
+      const delivery = getAutomationDelivery();
 
-      if (canWhatsApp) {
-        let error: string | null = null;
-        try {
-          if (contact.contactType === "client" && contact.clientId != null) {
-            // In production (real Whapi configured), record on client inbox thread via sendReply.
-            // When running under test transport override (isWhatsAppConfigured() is false), route via transport seam.
-            if (isWhatsAppConfigured()) {
-              await sendReply({ to: { type: "client", id: contact.clientId }, on: "whatsapp", text, by: "automation" });
-            } else if (contact.phone) {
-              await transport.sendWhatsAppToNumber(contact.phone, text);
-            }
-          } else if (contact.leadId != null) {
-            await transport.sendWhatsAppToLead(contact.leadId, text);
-          } else if (contact.clientId != null) {
-            if (isWhatsAppConfigured()) {
-              await sendReply({ to: { type: "client", id: contact.clientId }, on: "whatsapp", text, by: "automation" });
-            } else if (contact.phone) {
-              await transport.sendWhatsAppToNumber(contact.phone, text);
-            }
-          } else if (contact.phone) {
-            await transport.sendWhatsAppToNumber(contact.phone, text);
-          }
-        } catch (err) {
-          error = err instanceof Error ? err.message : "WhatsApp send failed";
+      // If an earlier WhatsApp in this run was recipient-undeliverable, automatically route by email.
+      if (runCtx.whatsappFallbackToEmail) {
+        if (contact.email) {
+          return sendEmailAction({
+            tenantId,
+            workflow,
+            stepId: step.id,
+            contact,
+            subject: renderWorkflowTemplate(step.config.fallbackSubject || `Message from {{business_name}}`, evalCtx),
+            body: text,
+            requireMarketingConsent: Boolean(step.config.requireMarketingConsent),
+            includeUnsubscribe: false,
+            baseUrl,
+            now,
+            dryRun: false,
+          });
         }
+        return {
+          kind: "continue",
+          status: "skipped",
+          summary: "Skipped WhatsApp: number marked undeliverable and no email on file",
+        };
+      }
+
+      const canWhatsApp = Boolean(contact.phone) && delivery.isWhatsAppConnected(tenantId);
+
+      if (canWhatsApp && contact.phone) {
+        const recipient: WhatsAppRecipient =
+          contact.contactType === "client" && contact.clientId != null
+            ? { kind: "client", clientId: contact.clientId, phone: contact.phone }
+            : contact.leadId != null
+              ? { kind: "lead", leadId: contact.leadId, phone: contact.phone }
+              : contact.clientId != null
+                ? { kind: "client", clientId: contact.clientId, phone: contact.phone }
+                : { kind: "number", phone: contact.phone };
+
+        const waRes = await delivery.sendWhatsApp(tenantId, recipient, text);
+        const error = waRes.ok ? null : waRes.error;
+        const providerMessageId = waRes.ok ? waRes.providerMessageId : null;
+
         logAutomationMessage({
           workflow,
           stepId: step.id,
@@ -925,25 +944,76 @@ async function executeSingleStep(args: {
           error,
           now,
         });
-        if (!error) {
+
+        if (waRes.ok) {
           return {
             kind: "continue",
             summary: `Sent WhatsApp to ${contact.phone}`,
-            output: { channel: "whatsapp", to: contact.phone, body: text },
+            providerMessageId,
+            output: {
+              channel: "whatsapp",
+              to: contact.phone,
+              body: text,
+              providerMessageId,
+              fallbackSubject: renderWorkflowTemplate(step.config.fallbackSubject || `Message from {{business_name}}`, evalCtx),
+            },
           };
         }
-        if (!step.config.fallbackToEmail || !contact.email) {
-          return {
-            kind: "continue",
-            status: "failed",
-            error,
-            summary: `WhatsApp failed: ${error}`,
-            output: { channel: "whatsapp", to: contact.phone, body: text },
-          };
+
+        let contextDirty = false;
+        if (waRes.undeliverable) {
+          runCtx.whatsappFallbackToEmail = true;
+          const handled = new Set(runCtx.whatsappUndeliveredStepIds ?? []);
+          handled.add(step.id);
+          runCtx.whatsappUndeliveredStepIds = [...handled];
+          contextDirty = true;
+          if (contact.leadId != null && runId != null) {
+            await applyLeadUndeliveredMoveAndNote({
+              runId,
+              workflowName: workflow.name,
+              leadId: contact.leadId,
+              hasEmail: Boolean(contact.email),
+            });
+          }
         }
+
+        // Automatic WhatsApp-to-Email fallback whenever WhatsApp fails and the contact has an email.
+        if (contact.email) {
+          const emailOutcome = await sendEmailAction({
+            tenantId,
+            workflow,
+            stepId: step.id,
+            contact,
+            subject: renderWorkflowTemplate(step.config.fallbackSubject || `Message from {{business_name}}`, evalCtx),
+            body: text,
+            requireMarketingConsent: Boolean(step.config.requireMarketingConsent),
+            includeUnsubscribe: false,
+            baseUrl,
+            now,
+            dryRun: false,
+          });
+          if (emailOutcome.kind === "continue") {
+            return {
+              ...emailOutcome,
+              contextDirty: contextDirty || emailOutcome.contextDirty,
+              summary: `WhatsApp failed (${error}); ${emailOutcome.summary}`,
+            };
+          }
+          return emailOutcome;
+        }
+
+        return {
+          kind: "continue",
+          status: "failed",
+          error,
+          contextDirty,
+          summary: `WhatsApp failed: ${error}`,
+          output: { channel: "whatsapp", to: contact.phone, body: text, undeliverable: waRes.undeliverable },
+        };
       }
 
-      if (step.config.fallbackToEmail && contact.email) {
+      // Automatic email fallback when WhatsApp is unavailable or the contact has no phone number.
+      if (contact.email) {
         return sendEmailAction({
           tenantId,
           workflow,
@@ -1148,13 +1218,10 @@ async function executeSingleStep(args: {
       let waError: string | null = null;
       if (step.config.alsoSendWhatsApp) {
         const to = getLeadFlowSettingsForTenant(tenantId).alertWhatsAppTo;
-        const transport = getFlowTransport();
-        if (to && transport.whatsAppConnected()) {
-          try {
-            await transport.sendWhatsAppToNumber(to, `${title}\n${body}`.trim());
-          } catch (err) {
-            waError = err instanceof Error ? err.message : "Staff WhatsApp alert failed";
-          }
+        const delivery = getAutomationDelivery();
+        if (to && delivery.isWhatsAppConnected(tenantId)) {
+          const waRes = await delivery.sendWhatsApp(tenantId, { kind: "number", phone: to }, `${title}\n${body}`.trim());
+          if (!waRes.ok) waError = waRes.error;
         }
       }
 
@@ -1745,7 +1812,7 @@ async function sendEmailAction(args: {
 
   let error: string | null = null;
   try {
-    const res = await getFlowTransport().sendEmail(tenantId, { to: contact.email, subject, html, text });
+    const res = await getAutomationDelivery().sendEmail(tenantId, { to: contact.email, subject, html, text });
     if (!res.ok) error = ("error" in res && typeof res.error === "string" && res.error) || "Email send failed";
   } catch (err) {
     error = err instanceof Error ? err.message : "Email send failed";
@@ -2013,11 +2080,19 @@ async function driveRunFromStep(args: {
         summary: outcome.summary,
         output: outcome.output,
         error: outcome.error ?? null,
+        providerMessageId: outcome.providerMessageId ?? null,
         now,
       });
       if ((run.retryCount ?? 0) > 0) {
         db.update(schema.workflowRuns).set({ retryCount: 0, error: null }).where(eq(schema.workflowRuns.id, runId)).run();
       }
+    }
+
+    if (outcome.contextDirty) {
+      db.update(schema.workflowRuns)
+        .set({ contextJson: JSON.stringify(runCtx) })
+        .where(eq(schema.workflowRuns.id, runId))
+        .run();
     }
 
     if (outcome.mutateLeadId != null) {
@@ -2063,7 +2138,7 @@ export async function startWorkflowRun(
 ): Promise<{ runId: number | null; skipped: string | null }> {
   const tenantId = flowTenant()?.id ?? null;
   if (!tenantId) return { runId: null, skipped: "no tenant" };
-  const now = input.now ?? flowNow();
+  const now = input.now ?? automationNow();
   const depth = input.context?.depth ?? currentWorkflowDepth();
   if (depth >= MAX_WORKFLOW_DEPTH) {
     return { runId: null, skipped: "max workflow recursion depth reached" };
@@ -2237,7 +2312,7 @@ export async function startWorkflowRun(
 
 export async function dispatchDueWorkflowRuns(
   tenantId: number,
-  now: number = flowNow(),
+  now: number = automationNow(),
   baseUrl: string = getAppBaseUrl(),
 ): Promise<number> {
   return runWithTenant(tenantId, async () => {
@@ -2349,7 +2424,7 @@ export async function dispatchDueWorkflowRuns(
 }
 
 export function stopWorkflowRunById(runId: number, reason = "Stopped manually", workflowId?: number): boolean {
-  const now = flowNow();
+  const now = automationNow();
   const conds = [eq(schema.workflowRuns.id, runId), inArray(schema.workflowRuns.status, ["active", "waiting"])];
   if (workflowId != null) conds.push(eq(schema.workflowRuns.workflowId, workflowId));
   const res = db
@@ -2368,7 +2443,7 @@ export function stopWorkflowRunById(runId: number, reason = "Stopped manually", 
 }
 
 export function stopAllRunsForWorkflow(workflowId: number, reason = "Stopped by staff"): number {
-  const now = flowNow();
+  const now = automationNow();
   const res = db
     .update(schema.workflowRuns)
     .set({
@@ -2428,7 +2503,7 @@ export async function retryWorkflowRun(
     return { ok: false, error: "Target step does not exist in workflow." };
   }
 
-  const now = opts.now ?? flowNow();
+  const now = opts.now ?? automationNow();
   db.update(schema.workflowRuns)
     .set({
       status: "active",
@@ -2490,7 +2565,7 @@ export function stopWorkflowRunsForContact(
   const wfRows = db.select().from(schema.workflows).where(inArray(schema.workflows.id, wfIds)).all();
   const wfMap = new Map(wfRows.map((w) => [w.id, w]));
 
-  const now = flowNow();
+  const now = automationNow();
   let stopped = 0;
   for (const run of active) {
     const wfRow = wfMap.get(run.workflowId);
@@ -2534,7 +2609,7 @@ export function stopWorkflowRunsByEntityKey(
 ): number {
   const key = entityKey.trim();
   if (!key) return 0;
-  const now = flowNow();
+  const now = automationNow();
 
   const filters = [eq(schema.workflowRuns.entityKey, key), inArray(schema.workflowRuns.status, ["active", "waiting"])];
   if (opts.workflowIds?.length) {
@@ -2653,7 +2728,7 @@ export function stopLeadSequenceWorkflowRuns(
   }
 
   if (toStopIds.length === 0) return 0;
-  const now = flowNow();
+  const now = automationNow();
   const res = db
     .update(schema.workflowRuns)
     .set({
@@ -2790,4 +2865,158 @@ export async function dryRunWorkflow(
   }
 
   return { trace, contactName: contact.fullName, entryBlockedReason };
+}
+
+async function applyLeadUndeliveredMoveAndNote(input: {
+  runId: number;
+  workflowName: string;
+  leadId: number;
+  hasEmail: boolean;
+}): Promise<boolean> {
+  // Only move to "undelivered" on the run's first WhatsApp step (mirrors legacy undelivered.ts).
+  const priorWa = db
+    .select({ id: schema.workflowStepLogs.id })
+    .from(schema.workflowStepLogs)
+    .where(and(eq(schema.workflowStepLogs.runId, input.runId), eq(schema.workflowStepLogs.stepType, "send_whatsapp")))
+    .limit(2)
+    .all();
+  if (priorWa.length > 1) return false;
+
+  const lead = db
+    .select({ id: schema.leads.id, pipelineId: schema.leads.pipelineId, stageId: schema.leads.stageId })
+    .from(schema.leads)
+    .where(eq(schema.leads.id, input.leadId))
+    .get();
+  if (!lead) return false;
+
+  const { moveLead } = await import("@/lib/pipeline");
+  const moved = moveLead(
+    lead.id,
+    { systemKey: "undelivered" },
+    {
+      actor: "automation",
+      startFlow: false,
+      note: `Lead moved to Message undelivered: the first WhatsApp of ${input.workflowName} was not delivered`,
+      reason: "first WhatsApp undelivered",
+      source: "workflow_undelivered",
+    },
+  );
+
+  const { addMessage } = await import("@/lib/leads");
+  addMessage({
+    leadId: lead.id,
+    direction: "note",
+    channel: "system",
+    content: input.hasEmail
+      ? `The first WhatsApp of the ${input.workflowName} automation could not be delivered. Falling back to email.`
+      : `The first WhatsApp of the ${input.workflowName} automation could not be delivered, and there is no email address on file.`,
+  });
+  return moved.moved;
+}
+
+/**
+ * Handle an asynchronous WhatsApp delivery failure webhook for any workflow step
+ * (leads and clients). Runs for "active", "waiting", AND "finished" runs (so
+ * 1-step transactional workflows like appointment confirmations still fall back
+ * to Email on a late webhook), skipping only "stopped" runs.
+ */
+export async function handleWorkflowWhatsAppDeliveryFailed(
+  tenantId: number,
+  providerMessageId: string,
+  reason = "WhatsApp reported the message as failed.",
+): Promise<boolean> {
+  const capturedPorts = captureAutomationPorts();
+  const runBody = async (): Promise<boolean> => {
+    const log = db
+      .select()
+      .from(schema.workflowStepLogs)
+      .where(eq(schema.workflowStepLogs.providerMessageId, providerMessageId))
+      .get();
+    if (!log) return false;
+
+    const run = db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, log.runId)).get();
+    if (!run || run.status === "stopped") return false;
+
+    const workflow = getWorkflowById(run.workflowId);
+    if (!workflow) return false;
+
+    let runCtx: WorkflowRunContextData = {};
+    try {
+      runCtx = JSON.parse(run.contextJson || "{}") as WorkflowRunContextData;
+    } catch {
+      runCtx = {};
+    }
+
+    const handled = new Set(runCtx.whatsappUndeliveredStepIds ?? []);
+    if (handled.has(log.stepId)) return true; // idempotent against repeat webhooks
+
+    let output: { body?: string; fallbackSubject?: string } = {};
+    try {
+      output = log.outputJson ? (JSON.parse(log.outputJson) as { body?: string; fallbackSubject?: string }) : {};
+    } catch {
+      output = {};
+    }
+
+    const now = automationNow();
+    const { contact, evalCtx } = loadWorkflowContactContext(
+      tenantId,
+      {
+        contactType: run.contactType,
+        leadId: run.leadId ?? null,
+        clientId: run.clientId ?? null,
+        contactName: run.contactName,
+        contactEmail: run.contactEmail,
+        contactPhone: run.contactPhone,
+      },
+      runCtx,
+      { now, workflow, runId: run.id, triggerEvent: run.triggerEvent },
+    );
+
+    const bodyText = (output.body ?? "").trim();
+    const fallbackSubject =
+      (output.fallbackSubject ?? "").trim() || `Message from ${evalCtx.businessName || "us"}`;
+
+    if (contact.email && bodyText) {
+      await sendEmailAction({
+        tenantId,
+        workflow,
+        stepId: log.stepId,
+        contact,
+        subject: fallbackSubject,
+        body: bodyText,
+        requireMarketingConsent: false,
+        includeUnsubscribe: false,
+        baseUrl: getAppBaseUrl(),
+        now,
+        dryRun: false,
+      });
+    }
+
+    if (contact.leadId != null) {
+      await applyLeadUndeliveredMoveAndNote({
+        runId: run.id,
+        workflowName: workflow.name,
+        leadId: contact.leadId,
+        hasEmail: Boolean(contact.email),
+      });
+    }
+
+    // Stamp idempotency marker LAST so a transient crash before fallback retries safely.
+    handled.add(log.stepId);
+    runCtx.whatsappFallbackToEmail = true;
+    runCtx.whatsappUndeliveredStepIds = [...handled];
+    db.update(schema.workflowRuns)
+      .set({ contextJson: JSON.stringify(runCtx) })
+      .where(eq(schema.workflowRuns.id, run.id))
+      .run();
+    db.update(schema.workflowStepLogs)
+      .set({ status: "failed", error: `Undelivered: ${reason}`.slice(0, 500) })
+      .where(eq(schema.workflowStepLogs.id, log.id))
+      .run();
+    return true;
+  };
+
+  return runWithTenant(tenantId, () =>
+    capturedPorts ? withAutomationPorts(capturedPorts, runBody) : runBody(),
+  );
 }

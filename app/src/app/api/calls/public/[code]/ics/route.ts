@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { buildCallIcs } from "@/lib/calls/ics";
-import { getPublicCallInfo } from "@/lib/calls/store";
+import { buildCallIcs, buildCallJoinUrl, getPublicCallInfo } from "@/lib/calls";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +14,7 @@ export async function GET(
     return NextResponse.json({ ok: false, error: "Scheduled call not found." }, { status: 404 });
   }
 
-  const proto = req.headers.get("x-forwarded-proto") || "https";
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "app.adonisagent.ie";
-  const joinUrl = `${proto}://${host}/meet/${call.code}`;
+  const joinUrl = buildCallJoinUrl(call.code, { headers: req.headers });
 
   const ics = buildCallIcs({
     code: call.code,

@@ -40,6 +40,10 @@ export function getFlowTransport(): FlowTransport {
   return override ?? real;
 }
 
+export function hasFlowTransportOverride(): boolean {
+  return override !== undefined;
+}
+
 /** Tests only. */
 export function setFlowTransportForTests(t: FlowTransport | undefined): void {
   override = t;

@@ -2,14 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { guard } from "@/lib/api/guard";
 import { getCurrentMembership } from "@/lib/auth";
-import { removeCallFromDiary, syncCallToDiary } from "@/lib/calls/calendarSync";
-import { sendCallInviteEmails } from "@/lib/calls/inviteEmail";
-import {
-  deleteCallForTenant,
-  getCallForTenant,
-  updateCallForTenant,
-} from "@/lib/calls/store";
-import type { VideoCallStatus } from "@/lib/calls/model";
+import { deleteCall, getCallForTenant, updateCall, type VideoCallStatus } from "@/lib/calls";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +31,6 @@ export async function PATCH(
   if (!m) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const { code } = await ctx.params;
-  const before = getCallForTenant(m.tenant.id, code);
-  if (!before) return NextResponse.json({ ok: false, error: "Call not found." }, { status: 404 });
 
   let body: {
     title?: string;
@@ -70,7 +61,12 @@ export async function PATCH(
       ? body.status
       : undefined;
 
-  let updated = updateCallForTenant(m.tenant.id, code, {
+  const res = await updateCall({
+    tenantId: m.tenant.id,
+    code,
+    userId: m.user.id,
+    actorName: (m.user.name || m.user.email).trim(),
+    actorEmail: m.user.email,
     title: typeof body.title === "string" ? body.title : undefined,
     description: typeof body.description === "string" ? body.description : undefined,
     status,
@@ -86,6 +82,7 @@ export async function PATCH(
     invitedEmails: Array.isArray(body.invitedEmails)
       ? body.invitedEmails.filter((x): x is string => typeof x === "string")
       : undefined,
+    resendInvites: Boolean(body.resendInvites),
     startedAt: typeof body.startedAt === "number" ? body.startedAt : undefined,
     endedAt: typeof body.endedAt === "number" ? body.endedAt : undefined,
     durationSec: typeof body.durationSec === "number" ? body.durationSec : undefined,
@@ -93,43 +90,11 @@ export async function PATCH(
     participants: Array.isArray(body.participants)
       ? body.participants.filter((x): x is string => typeof x === "string")
       : undefined,
+    joinBase: { headers: req.headers },
   });
 
-  if (!updated) return NextResponse.json({ ok: false, error: "Call not found." }, { status: 404 });
-
-  const proto = req.headers.get("x-forwarded-proto") || "https";
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "app.adonisagent.ie";
-  const joinUrl = `${proto}://${host}/meet/${updated.code}`;
-
-  if (
-    updated.scheduledFor &&
-    (body.scheduledFor !== undefined ||
-      body.durationMin !== undefined ||
-      body.title !== undefined ||
-      body.description !== undefined ||
-      body.invitedEmails !== undefined)
-  ) {
-    syncCallToDiary({ call: updated, joinUrl, userId: m.user.id });
-    updated = getCallForTenant(m.tenant.id, updated.code) ?? updated;
-  }
-
-  let invitesSent = 0;
-  if (body.resendInvites && updated.invitedEmails.length > 0) {
-    const timeChanged =
-      body.scheduledFor !== undefined && body.scheduledFor !== before.scheduledFor;
-    const res = await sendCallInviteEmails({
-      tenantId: m.tenant.id,
-      call: updated,
-      emails: updated.invitedEmails,
-      senderName: (m.user.name || m.user.email).trim(),
-      senderEmail: m.user.email,
-      joinUrl,
-      kind: timeChanged ? "rescheduled" : "invite",
-    });
-    invitesSent = res.sent;
-  }
-
-  return NextResponse.json({ ok: true, call: updated, invitesSent });
+  if (!res) return NextResponse.json({ ok: false, error: "Call not found." }, { status: 404 });
+  return NextResponse.json({ ok: true, call: res.call, invitesSent: res.invitesSent });
 }
 
 export async function DELETE(
@@ -142,11 +107,7 @@ export async function DELETE(
   if (!m) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const { code } = await ctx.params;
-  const existing = getCallForTenant(m.tenant.id, code);
-  const ok = deleteCallForTenant(m.tenant.id, code);
+  const ok = deleteCall(m.tenant.id, code);
   if (!ok) return NextResponse.json({ ok: false, error: "Call not found." }, { status: 404 });
-  if (existing?.calendarEventId) {
-    removeCallFromDiary(existing.calendarEventId);
-  }
   return NextResponse.json({ ok: true });
 }

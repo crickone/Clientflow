@@ -49,7 +49,7 @@ function unfence(text: string) {
   const { createCampaign, getCampaign } = requireLocal("./store") as typeof import("./store");
   const { pipelineForCampaign } = requireLocal("../pipeline/pipelineRepo") as typeof import("../pipeline/pipelineRepo");
   const { resolveEntryStageId, resolveStageIdByRole } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const { NURTURE_TRIGGER_KEY } = requireLocal("../automations/nurture") as typeof import("../automations/nurture");
+  const { NURTURE_TRIGGER_KEY } = requireLocal("../workflows") as typeof import("../workflows");
   const {
     computeCampaignPerformance,
     computeCampaignScoreboard,

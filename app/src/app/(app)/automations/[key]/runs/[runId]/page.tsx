@@ -8,7 +8,15 @@ import { channelLabel, statusLabel, type RunStatus } from "@/lib/leadFlows/activ
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { fmtWhen } from "@/components/automations/FlowActivity";
+
+function fmtWhen(ms: number): string {
+  const d = new Date(ms);
+  return (
+    d.toLocaleDateString("en-IE", { day: "numeric", month: "short" }) +
+    ", " +
+    d.toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" })
+  );
+}
 
 export const dynamic = "force-dynamic";
 

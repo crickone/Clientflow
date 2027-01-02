@@ -270,3 +270,13 @@ export function leadFlowStatus(leadId: number): { flow: string | null; next: { c
     .map((r) => ({ channel: r.channel, dueAt: r.dueAt.getTime() }));
   return { flow: run ? (TRIGGER_LABELS[run.triggerKey] ?? run.triggerKey) : null, next };
 }
+
+/** Messages still queued or held for a lead (legacy drain helper). */
+export function listQueuedForLead(leadId: number) {
+  return db
+    .select()
+    .from(schema.automationQueue)
+    .where(and(eq(schema.automationQueue.leadId, leadId), inArray(schema.automationQueue.status, [...PENDING_STATUSES]), eq(schema.automationQueue.kind, "message")))
+    .orderBy(asc(schema.automationQueue.dueAt))
+    .all();
+}

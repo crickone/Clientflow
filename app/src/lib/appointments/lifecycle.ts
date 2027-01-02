@@ -3,13 +3,10 @@ import "server-only";
 import { eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, payments, therapies, type Appointment, type Receipt } from "@/lib/db/schema";
+import { appointments, payments, type Appointment, type Receipt } from "@/lib/db/schema";
 import { recordBookingCancelled, recordMoney, type ReceivedMethod } from "@/lib/money/record";
-import { leadIdForClient, onAppointmentStatus } from "@/lib/pipeline/stage";
-import { getTenantLocale } from "@/lib/locale/regionStore";
-import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
+import { onAppointmentStatus } from "@/lib/pipeline";
 import { stopWorkflowRunsByEntityKey } from "@/lib/workflows/engine";
-import { emitWorkflowEvent } from "@/lib/workflows/events";
 import { logActivity } from "@/lib/queries";
 import { currentTenantIdOrNull, receiptsForCompletedAppointment, type ReceiptSender } from "@/lib/receipts/email";
 import { check } from "@/lib/scheduling/bookingRules";
@@ -23,7 +20,7 @@ import {
   type DepositStatus,
 } from "./depositBalance";
 import { sendAppointmentConfirmation } from "./notifications";
-import { formatAppointmentDay, formatDepositLine, isFutureAppointment } from "./notificationsModel";
+import { emitAppointmentWorkflowEvent } from "./workflowEvents";
 
 /**
  * Appointment lifecycle module: the single seam for mutating an existing
@@ -144,10 +141,11 @@ export async function transitionAppointmentStatus(
       { appointmentId: prev.id, clientId: appointment.clientId },
     );
     try {
-      onAppointmentStatus(prev.id, "completed");
+      onAppointmentStatus(prev.clientId, "completed", `${prev.date} at ${prev.startTime}`);
     } catch (err) {
       console.error("[pipeline] status hook failed:", err);
     }
+    emitAppointmentWorkflowEvent(prev.id, "completed");
     const updated = db.select().from(appointments).where(eq(appointments.id, prev.id)).get() ?? appointment;
     return { ok: true, appointment: updated, alreadyInState: alreadyCompleted };
   }
@@ -185,10 +183,13 @@ export async function transitionAppointmentStatus(
     input.activityMessage ?? `Appointment #${prev.id} marked ${nextStatus}`,
     { appointmentId: prev.id, clientId: prev.clientId },
   );
-  try {
-    onAppointmentStatus(prev.id, nextStatus);
-  } catch (err) {
-    console.error("[pipeline] status hook failed:", err);
+  if (nextStatus === "no_show" || nextStatus === "cancelled") {
+    try {
+      onAppointmentStatus(prev.clientId, nextStatus, `${prev.date} at ${prev.startTime}`);
+    } catch (err) {
+      console.error("[pipeline] status hook failed:", err);
+    }
+    emitAppointmentWorkflowEvent(prev.id, nextStatus);
   }
 
   const updated = db.select().from(appointments).where(eq(appointments.id, prev.id)).get() ?? { ...prev, status: nextStatus };
@@ -278,72 +279,7 @@ export async function rescheduleAppointment(
   );
   void sendAppointmentConfirmation(appt.id, { rescheduled: true });
 
-  try {
-    const entityKey = `appointment:${appt.id}`;
-    stopWorkflowRunsByEntityKey(entityKey, "Appointment rescheduled");
-
-    const tz = getTenantLocale().timeZone;
-    const apptEpochMs = zonedTimeToUtc(input.date, input.startTime, tz);
-    const nowMs = Date.now();
-    const isFuture =
-      tz === "Europe/Dublin"
-        ? isFutureAppointment(input.date, input.startTime, nowMs)
-        : Number.isFinite(apptEpochMs) && apptEpochMs > nowMs - 15 * 60_000;
-    const therapyNames =
-      therapyIds.length > 0
-        ? db
-            .select({ name: therapies.name })
-            .from(therapies)
-            .where(inArray(therapies.id, therapyIds))
-            .all()
-            .map((t) => t.name)
-            .join(" + ")
-        : "";
-    const nextStatus = reopenFromNoShow ? "scheduled" : appt.status;
-    let depositLine = "";
-    try {
-      const deposit = appointmentDepositStatus({
-        id: appt.id,
-        status: nextStatus,
-        totalPriceEur: appt.totalPriceEur ?? 0,
-      });
-      depositLine = deposit.isPartial ? formatDepositLine(deposit.paidEur, deposit.totalEur) : "";
-    } catch {
-      depositLine = "";
-    }
-    const leadId = leadIdForClient(appt.clientId);
-    const context = {
-      appointmentId: appt.id,
-      eventAt: Number.isFinite(apptEpochMs) ? apptEpochMs : null,
-      treatment: therapyNames || "Appointment",
-      appointmentDay: formatAppointmentDay(input.date),
-      appointmentTime: input.startTime,
-      depositLine,
-      rescheduled: true,
-    };
-
-    void emitWorkflowEvent({
-      type: "appointment.rescheduled",
-      clientId: appt.clientId,
-      leadId,
-      therapyIds,
-      entityKey,
-      context,
-    });
-
-    if (isFuture) {
-      void emitWorkflowEvent({
-        type: "appointment.booked",
-        clientId: appt.clientId,
-        leadId,
-        therapyIds,
-        entityKey,
-        context,
-      });
-    }
-  } catch (err) {
-    console.error(`[workflows] reschedule hooks failed for appointment #${appt.id}:`, err);
-  }
+  emitAppointmentWorkflowEvent(appt.id, "rescheduled");
 
   const updated = db.select().from(appointments).where(eq(appointments.id, appt.id)).get() ?? {
     ...appt,

@@ -27,6 +27,7 @@ export function CommandK({
   tenantSlug,
   vocab,
   featureFlags,
+  showSetup,
   onToggleCopilot,
 }: {
   isAdmin: boolean;
@@ -35,6 +36,8 @@ export function CommandK({
   vocab: Vocab;
   /** Modules this business has; a switched-off one is not offered. */
   featureFlags: FeatureFlags;
+  /** Mirrors Sidebar/Settings showSetup gate for `/setup`. */
+  showSetup?: boolean;
   /** Optional handler for Cmd/Ctrl+J ambient Adonis copilot drawer. */
   onToggleCopilot?: () => void;
 }) {
@@ -142,6 +145,7 @@ export function CommandK({
         mode,
         tenantSlug,
         vocab: vocab as unknown as Record<string, string>,
+        showSetup,
         // The layout refuses a route whose module is switched off; the palette
         // must not offer it, or the two disagree in front of the user.
         pathAllowed: (href) => pathAllowed(featureFlags, href),

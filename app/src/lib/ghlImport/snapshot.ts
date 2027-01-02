@@ -7,8 +7,8 @@ import { listAssignableStaff } from "@/lib/leadFlows/assignment";
 import { getFlowDefinition } from "@/lib/leadFlows/definitions";
 import { CALL_BOOKED_FLOW, LEAD_FLOW_KEYS } from "@/lib/leadFlows/flowModel";
 import { getLeadFlowSettings } from "@/lib/leadFlows/settings";
-import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
-import { listStages } from "@/lib/pipeline/stageRepo";
+import { listActiveAutomatedLeadIds } from "@/lib/workflows";
+import { defaultPipelineId, listStages } from "@/lib/pipeline";
 
 import type { Snapshot } from "./plan";
 
@@ -23,9 +23,7 @@ export function loadSnapshot(tenantId: number): Snapshot {
     .all()) {
     lastStage.set(r.leadId, Number(r.at));
   }
-  const inFlow = new Set(
-    db.select({ leadId: schema.leadFlowRuns.leadId }).from(schema.leadFlowRuns).where(eq(schema.leadFlowRuns.status, "active")).all().map((r) => r.leadId),
-  );
+  const inFlow = listActiveAutomatedLeadIds();
   const lower = (s: string | null) => (s ?? "").trim().toLowerCase() || null;
   const settings = getLeadFlowSettings();
   return {

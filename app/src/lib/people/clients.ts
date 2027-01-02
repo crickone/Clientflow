@@ -5,7 +5,8 @@ import { asc, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { clients, type Client } from "@/lib/db/schema";
 import type { TenantDb } from "@/lib/db/tenant";
-import { emailKey, firstNameKey, findSamePerson, isBlankValue, personIndex, personPhoneKey, phoneTail, type PersonIndex, type PersonKeys } from "./samePersonModel";
+import { phoneSuffixLikeSql } from "@/lib/attribution";
+import { emailKey, firstNameKey, findSamePerson, isBlankValue, personIndex, personPhoneKey, type PersonIndex, type PersonKeys } from "./samePersonModel";
 
 /**
  * One client record per person. Every place that adds a client goes through
@@ -52,16 +53,14 @@ export function clientName(c: Pick<Client, "firstName" | "lastName">): string {
   return [c.firstName, blank(c.lastName) ? "" : c.lastName].filter(Boolean).join(" ").trim() || "This person";
 }
 
-const phoneDigitsSql = sql`replace(replace(replace(replace(replace(replace(coalesce(${clients.phone}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '/', '')`;
-
 /** The existing client that is the same person, or undefined. The oldest wins a tie (the original record). */
 export function findSameClient(want: PersonKeys, q: ClientQ = db): Client | undefined {
   const email = emailKey(want.email);
-  const tail = phoneTail(want.phone);
-  if (!email && !tail) return undefined;
+  const phoneSql = phoneSuffixLikeSql(clients.phone, want.phone);
+  if (!email && !phoneSql) return undefined;
   const conds: SQL[] = [];
   if (email) conds.push(sql`lower(trim(${clients.email})) = ${email}`);
-  if (tail) conds.push(sql`${phoneDigitsSql} like ${`%${tail}`}`);
+  if (phoneSql) conds.push(phoneSql);
   const rows = q.select().from(clients).where(or(...conds)).orderBy(asc(clients.id)).all();
   return findSamePerson(want, rows) ?? undefined;
 }

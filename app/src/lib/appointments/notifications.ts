@@ -8,19 +8,15 @@ import {
   appointments,
   automationLog,
   automationMessages,
-  automationTriggers,
   clients,
   therapies,
-  workflowRuns,
-  workflows,
 } from "@/lib/db/schema";
 import {
   applyShortcodes,
   DEFAULT_MESSAGES,
   type Channel,
 } from "@/lib/automationModel";
-import { isTriggerEnabled } from "@/lib/automations/nurture";
-import { isHandledByWorkflow } from "@/lib/workflows/store";
+import { gateAppointmentNotification } from "@/lib/workflows";
 import { getBusinessProfile } from "@/lib/businessProfile";
 import { getTheme } from "@/lib/settings";
 import { renderEmailShell, sendEmail, textToParagraphs } from "@/lib/email";
@@ -58,15 +54,6 @@ const defaultNotificationTransport: AppointmentNotificationTransport = {
     return sendEmail(args);
   },
 };
-
-function triggerIsEnabled(key: "appointment_confirmed" | "appointment_reminder"): boolean {
-  const row = db
-    .select({ enabled: automationTriggers.enabled })
-    .from(automationTriggers)
-    .where(eq(automationTriggers.key, key))
-    .get();
-  return isTriggerEnabled(key, row);
-}
 
 function alreadyLogged(triggerKey: string, subject: string): boolean {
   const row = db
@@ -281,8 +268,8 @@ export async function sendAppointmentConfirmation(
   } = {},
 ): Promise<boolean> {
   try {
-    if (isHandledByWorkflow("appointment_confirmed")) return false;
-    if (!triggerIsEnabled("appointment_confirmed")) return false;
+    const gate = gateAppointmentNotification({ kind: "confirmation" });
+    if (!gate.allowLegacy) return false;
     const details = loadAppointmentDetails(appointmentId);
     if (!details) return false;
     const { appt, client } = details;
@@ -343,23 +330,6 @@ export async function dispatchAppointmentReminders(
   opts: { transport?: AppointmentNotificationTransport } = {},
 ): Promise<number> {
   return runWithTenant(tenantId, async () => {
-    let reminderWf: { id: number; status: string; createdAt: number } | undefined;
-    try {
-      reminderWf = db
-        .select({ id: workflows.id, status: workflows.status, createdAt: workflows.createdAt })
-        .from(workflows)
-        .where(eq(workflows.legacyTriggerKey, "appointment_reminder"))
-        .get();
-    } catch {
-      reminderWf = undefined;
-    }
-
-    if (reminderWf) {
-      if (reminderWf.status !== "active") return 0;
-    } else if (!triggerIsEnabled("appointment_reminder")) {
-      return 0;
-    }
-
     const today = dateKey(nowMs);
     const dates = [today, addDays(today, 1), addDays(today, 2)];
     const upcoming = db
@@ -378,49 +348,21 @@ export async function dispatchAppointmentReminders(
       )
       .all();
 
-    // When appointment_reminder is migrated to Workflows, keep serving future
-    // appointments created BEFORE the workflow existed that have no matching
-    // workflow_runs row so pre-migration bookings are never stranded.
-    let workflowHandledApptIds: Set<number> | null = null;
-    if (reminderWf) {
-      workflowHandledApptIds = new Set<number>();
-      try {
-        const runRows = db
-          .select({ contextJson: workflowRuns.contextJson, entityKey: workflowRuns.entityKey })
-          .from(workflowRuns)
-          .where(eq(workflowRuns.workflowId, reminderWf.id))
-          .all();
-        for (const r of runRows) {
-          if (r.entityKey?.startsWith("appointment:")) {
-            const idFromKey = Number(r.entityKey.slice("appointment:".length));
-            if (Number.isInteger(idFromKey) && idFromKey > 0) {
-              workflowHandledApptIds.add(idFromKey);
-            }
-          }
-          try {
-            const parsed = JSON.parse(r.contextJson || "{}") as { appointmentId?: unknown };
-            if (typeof parsed.appointmentId === "number") {
-              workflowHandledApptIds.add(parsed.appointmentId);
-            }
-          } catch {
-            // ignore malformed context JSON
-          }
-        }
-      } catch {
-        // fail-soft
-      }
-    }
+    const gate = gateAppointmentNotification({
+      kind: "reminder",
+      candidates: upcoming.map((a) => ({
+        entityKey: `appointment:${a.id}`,
+        createdAtMs: a.createdAt instanceof Date ? a.createdAt.getTime() : Number(a.createdAt ?? 0),
+      })),
+    });
+    if (!gate.allowLegacy) return 0;
 
     let sent = 0;
     const profile = getBusinessProfile();
     const transport = opts.transport ?? defaultNotificationTransport;
 
     for (const row of upcoming) {
-      if (reminderWf) {
-        const createdMs = row.createdAt instanceof Date ? row.createdAt.getTime() : Number(row.createdAt ?? 0);
-        if (createdMs >= reminderWf.createdAt) continue;
-        if (workflowHandledApptIds?.has(row.id)) continue;
-      }
+      if (!gate.eligibleEntityKeys.has(`appointment:${row.id}`)) continue;
       const kind = appointmentReminderDue(row.date, row.startTime, nowMs);
       if (!kind) continue;
       const logSubject = appointmentLogSubject(kind, row.id, row.date, row.startTime);

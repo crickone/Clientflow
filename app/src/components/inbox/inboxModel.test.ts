@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { inboundEmailBucket } from "@/lib/inbox/emailDisplay";
 import type { InboxItem } from "@/lib/inbox/unified";
 import {
   extractReceiptAmount,
@@ -48,6 +49,15 @@ describe("macroTimeGroup", () => {
     assert.equal(macroTimeGroup(Date.UTC(2026, 10, 20, 12, 0), NOW), "Last month");
     assert.equal(macroTimeGroup(Date.UTC(2026, 8, 5, 12, 0), NOW), "Earlier");
   });
+
+  it("respects explicit non-Dublin tenant time zones across UTC midnight boundaries", () => {
+    // 2027-01-01 02:00 UTC is 2027-01-01 02:00 in Europe/Dublin,
+    // but still 2026-12-31 21:00 in America/New_York!
+    const utcMorningJan1 = Date.UTC(2027, 0, 1, 2, 0);
+    const utcLateDec31 = Date.UTC(2026, 11, 31, 23, 0);
+    assert.equal(macroTimeGroup(utcLateDec31, utcMorningJan1, "Europe/Dublin"), "Yesterday");
+    assert.equal(macroTimeGroup(utcLateDec31, utcMorningJan1, "America/New_York"), "Today");
+  });
 });
 
 describe("Priority, People, Receipts, and Other classification", () => {
@@ -86,40 +96,51 @@ describe("Priority, People, Receipts, and Other classification", () => {
     at: NOW - 2 * 86_400_000,
   });
 
-  const stripeReceipt = makeItem({
+  const classifiedEmail = (
+    overrides: Partial<InboxItem> & { address: string; subject: string; snippet: string; hasUnsubscribe?: boolean },
+  ) =>
+    makeItem({
+      ...overrides,
+      bucket: inboundEmailBucket({
+        fromName: overrides.name ?? null,
+        fromEmail: overrides.address,
+        hasUnsubscribe: Boolean(overrides.hasUnsubscribe),
+        subject: overrides.subject,
+        snippet: overrides.snippet,
+      }),
+    });
+
+  const stripeReceipt = classifiedEmail({
     key: "email:stripe",
     name: "Stripe",
     address: "receipts@stripe.com",
     subject: "Your receipt from Stripe (#1234) €120.00",
     snippet: "Receipt for your payment of €120.00 to Optimal Health",
-    bucket: "notifications",
   });
 
-  const gocardlessPayout = makeItem({
+  const gocardlessPayout = classifiedEmail({
     key: "email:gc",
     name: "GoCardless",
     address: "help@gocardless.com",
     subject: "Payout confirmation",
     snippet: "Your payout of €1,450.00 is on its way to your bank account.",
-    bucket: "notifications",
   });
 
-  const promoBlast = makeItem({
+  const promoBlast = classifiedEmail({
     key: "email:promo",
     name: "Intersport Elverys",
     address: "offers@elverys.ie",
     subject: "FLASH SALE | EXTRA 15% OFF Across the Site",
     snippet: "Shop now for New Years deals",
-    bucket: "promotions",
+    hasUnsubscribe: true,
   });
 
-  const githubAlert = makeItem({
+  const githubAlert = classifiedEmail({
     key: "email:gh",
     name: "GitHub",
     address: "notifications@github.com",
     subject: "CI workflow run failed",
     snippet: "All jobs have failed",
-    bucket: "notifications",
   });
 
   const dripOutboundEmail = makeItem({
@@ -142,40 +163,36 @@ describe("Priority, People, Receipts, and Other classification", () => {
     messageCount: 0,
   });
 
-  const failedPaymentAlert = makeItem({
+  const failedPaymentAlert = classifiedEmail({
     key: "email:failed-pay",
     name: "LegitFit",
     address: "noreply@legitfit.com",
     subject: "Payment Failed for Juliana Anyoko ❌",
     snippet: "A recent payment from one of your clients has failed.",
-    bucket: "notifications",
   });
 
-  const legitfitReceipt = makeItem({
+  const legitfitReceipt = classifiedEmail({
     key: "email:legitfit-rcpt",
     name: "LegitFit",
     address: "receipts@legitfit.com",
     subject: "Your receipt from LegitFit #2164-1958",
     snippet: "Your receipt from LegitFit #2164-1958",
-    bucket: "notifications",
   });
 
-  const supplierInvoice = makeItem({
+  const supplierInvoice = classifiedEmail({
     key: "email:oneposting",
     name: "Oneposting",
     address: "noreply@oneposting.com",
     subject: "BALLYGOWAN WATER COOLER DIV Invoice(s) for DJ O DWYER INSPIRE",
     snippet: "e-invoice Ballygowan Water Cooler Div Your Invoice is now available Online!",
-    bucket: "notifications",
   });
 
-  const ddSetup = makeItem({
+  const ddSetup = classifiedEmail({
     key: "email:dd-setup",
     name: "Inspire Health & Fitness",
     address: "billing@gocardless.com",
     subject: "Inspire Health & Fitness: set up Direct Debit for automatic membership renewals",
     snippet: "Set up Direct Debit for your membership",
-    bucket: "notifications",
   });
 
   it("identifies incoming payment receipts and keeps failed payments and promos out", () => {

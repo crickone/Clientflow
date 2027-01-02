@@ -2,6 +2,7 @@ import "server-only";
 
 import { sendEmailForTenant, type EmailAttachment } from "@/lib/email";
 import { buildCallIcs, buildGoogleCalendarUrl } from "./ics";
+import { callTimeZoneForTenant, currentCallAdapters } from "./ports";
 import { formatScheduledRange, type VideoCallRecord } from "./model";
 
 function escapeHtml(s: string): string {
@@ -26,9 +27,10 @@ export async function sendCallInviteEmails(input: {
   const kind = input.kind ?? "invite";
   const { call, joinUrl, senderName } = input;
   const note = (input.note ?? call.description ?? "").trim().slice(0, 600);
+  const timeZone = callTimeZoneForTenant(input.tenantId);
   const isScheduled = Boolean(call.scheduledFor);
   const slot = isScheduled
-    ? formatScheduledRange(call.scheduledFor!, call.durationMin, "Europe/Dublin")
+    ? formatScheduledRange(call.scheduledFor!, call.durationMin, timeZone)
     : null;
   const durLabel = call.durationMin ? `${call.durationMin} min` : "30 min";
 
@@ -93,7 +95,7 @@ export async function sendCallInviteEmails(input: {
 
   const text = [
     introText,
-    slot ? `When: ${slot.dateLabel} · ${slot.timeRange} (${durLabel}, Europe/Dublin)` : "",
+    slot ? `When: ${slot.dateLabel} · ${slot.timeRange} (${durLabel}, ${timeZone})` : "",
     note ? `\n${note}\n` : "",
     `Join the call: ${joinUrl}`,
     gcalUrl ? `Add to Google Calendar: ${gcalUrl}` : "",
@@ -134,10 +136,11 @@ export async function sendCallInviteEmails(input: {
     </div>
   `;
 
+  const sendEmail = currentCallAdapters().sendEmail ?? sendEmailForTenant;
   let sent = 0;
   let lastError: string | null = null;
   for (const to of input.emails) {
-    const res = await sendEmailForTenant(input.tenantId, {
+    const res = await sendEmail(input.tenantId, {
       to,
       subject,
       text,

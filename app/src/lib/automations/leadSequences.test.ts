@@ -38,7 +38,7 @@ const requireLocal = createRequire(import.meta.url);
   const { upsertLead } = requireLocal("../leads") as typeof import("../leads");
   const stage = requireLocal("../pipeline/stage") as typeof import("../pipeline/stage");
   const { resolveStageIdByRole } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
-  const nurture = requireLocal("./nurture") as typeof import("./nurture");
+  const { tickAutomations } = requireLocal("../workflows") as typeof import("../workflows");
 
   // Never reach a real provider.
   globalThis.fetch = (async () => new Response("{}", { status: 500 })) as typeof fetch;
@@ -124,7 +124,7 @@ const requireLocal = createRequire(import.meta.url);
       // ── sending: WhatsApp not connected fails visibly ──
       tdb.update(schema.automationQueue).set({ status: "cancelled" }).where(eq(schema.automationQueue.channel, "email")).run();
       const later = Date.UTC(2030, 0, 15, 14, 0, 0); // a weekday afternoon, well after everything is due
-      await nurture.dispatchDueAutomationQueue(tid, later);
+      await tickAutomations(tid, { now: later });
       const failed = tdb.select().from(schema.automationQueue).where(and(eq(schema.automationQueue.leadId, brian.id), eq(schema.automationQueue.triggerKey, "lead_no_show"), eq(schema.automationQueue.channel, "whatsapp"))).get();
       assert.equal(failed?.status, "failed");
       assert.match(failed?.error ?? "", /WhatsApp/);

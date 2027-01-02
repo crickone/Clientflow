@@ -23,12 +23,12 @@ export const MACRO_GROUP_ORDER: readonly MacroTimeGroup[] = [
   "Earlier",
 ];
 
-const TZ = "Europe/Dublin";
+const DEFAULT_TIME_ZONE = "Europe/Dublin";
 const DAY_MS = 86_400_000;
 
-function dublinParts(ms: number): { year: number; month: number; day: number } {
+function zonedParts(ms: number, timeZone: string): { year: number; month: number; day: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TZ,
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -39,15 +39,20 @@ function dublinParts(ms: number): { year: number; month: number; day: number } {
 
 /**
  * Group inbox timestamps into Macro's chronological headings
- * (Today, Yesterday, Last 7 days, Earlier this month, Last month, Earlier).
+ * (Today, Yesterday, Last 7 days, Earlier this month, Last month, Earlier)
+ * using the tenant's IANA time zone.
  */
-export function macroTimeGroup(ms: number, now = Date.now()): MacroTimeGroup {
+export function macroTimeGroup(
+  ms: number,
+  now = Date.now(),
+  timeZone = DEFAULT_TIME_ZONE,
+): MacroTimeGroup {
   if (!ms) return "Earlier";
-  const a = dublinParts(ms);
-  const b = dublinParts(now);
+  const a = zonedParts(ms, timeZone);
+  const b = zonedParts(now, timeZone);
   if (a.year === b.year && a.month === b.month && a.day === b.day) return "Today";
 
-  const y = dublinParts(now - DAY_MS);
+  const y = zonedParts(now - DAY_MS, timeZone);
   if (a.year === y.year && a.month === y.month && a.day === y.day) return "Yesterday";
 
   if (now - ms >= 0 && now - ms < 7 * DAY_MS) return "Last 7 days";
@@ -104,53 +109,12 @@ export function isSentItem(i: InboxItem): boolean {
   return i.type === "sent" || i.outbound;
 }
 
-const RECEIPT_SUBJECT_RE =
-  /\b(payment receipt|tax invoice|vat invoice|your receipt|receipt from|receipt for|payment received|payment confirmation|payment succeeded|your invoice|invoices?\b|invoice\s*#?\s*\d+|credit note|billing statement|order confirmation|purchase confirmation|payout|direct debit (?:payment|receipt|confirmation|collected)|transaction receipt|your bill is ready|new bill|statement ready|remittance|refund processed|refund confirmation|charge succeeded)\b/i;
-
-const RECEIPT_SNIPPET_RE =
-  /\b(receipt for your payment|amount paid|total paid|payment received|payment of\s*[€$£]|invoice\s*#\s*[a-z0-9-]+|vat invoice|billing statement|direct debit payment|has been charged|payout of\s*[€$£]|thank you for your payment|payment confirmation|e-?invoice|latest invoices)\b/i;
-
-const NOT_RECEIPT_RE =
-  /\b(payment failed|failed payment|payment (?:was )?declined|card (?:was )?declined|payment unsuccessful|unable to (?:process|charge|collect)|could not (?:be )?charged|charge failed|direct debit (?:failed|cancelled|rejected|bounced)|set up direct debit|mandate cancelled|payment overdue|past due|action required|update your payment|update payment method|expiring card|card expiring|subscription cancelled|membership cancelled|failed to renew|renewal failed|payment retry|retry payment|has failed)\b/i;
-
-const RECEIPT_LOCAL_RE =
-  /^(?:receipts?|invoices?|billing|payments?|payouts?|remittance|accounts?payable|finance|orders?)(?:[-_.+].*)?$/i;
-
-const RECEIPT_PROCESSOR_DOMAINS =
-  /(?:^|\.)(?:stripe\.com|gocardless\.com|paypal\.(?:com|ie|co\.uk)|sumup\.com|square\.com|squareup\.com|revolut\.com|wise\.com|xero\.com|intuit\.com|quickbooks\.com|paddle\.com|chargebee\.com|clover\.com|worldpay\.com|elavon\.com|flogas\.ie|electricireland\.ie|bordgais\.ie|vodafone\.ie|eir\.ie|three\.ie|aib\.ie|bankofireland\.com|ptsb\.ie|aws\.amazon\.com|vercel\.com|railway\.app|google\.com|apple\.com|meta\.com|facebookmail\.com)$/i;
-
-const RECEIPT_PAYMENT_WORD_RE =
-  /\b(receipt|invoice|bill|statement|payment|paid|payout|charged|refund|order|subscription|direct debit|renewal|total|amount|€\s?\d|\$\s?\d|£\s?\d)\b/i;
-
-const PROMO_GUARD_RE =
-  /\b(flash sale|%\s*off|black friday|unsubscribe from offers|promo code|discount code|free shipping|shop now)\b/i;
-
 /**
- * True when an incoming email is an actual payment receipt, invoice, payout,
- * bill, or order confirmation. Explicitly excludes failed/declined payment
- * alerts, direct debit setup prompts, and promos.
+ * True when an item was classified into the first-class "receipts" bucket by
+ * `lib/inbox/emailDisplay.ts` (shared across server queries and client views).
  */
 export function isReceiptItem(i: InboxItem): boolean {
-  if (i.channel !== "email") return false;
-  if (i.type === "sent" || i.hasInbound === false) return false;
-  const subject = i.subject ?? "";
-  const snippet = i.snippet ?? "";
-  const combined = `${subject} ${snippet}`;
-  if (NOT_RECEIPT_RE.test(combined)) return false;
-  if (i.bucket === "promotions" && PROMO_GUARD_RE.test(combined)) return false;
-
-  if (RECEIPT_SUBJECT_RE.test(subject)) return true;
-  if (RECEIPT_SNIPPET_RE.test(snippet)) return true;
-
-  const addr = (i.address ?? "").toLowerCase();
-  const [local = "", domain = ""] = addr.split("@");
-  if (RECEIPT_LOCAL_RE.test(local) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
-    return true;
-  }
-  if (RECEIPT_PROCESSOR_DOMAINS.test(domain) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
-    return true;
-  }
-  return false;
+  return i.bucket === "receipts";
 }
 
 const AMOUNT_RE = /(?:€|£|\$)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?|\b(?:EUR|GBP|USD)\s?\d{1,3}(?:,\d{3})*(?:\.\d{2})?\b/;
@@ -166,7 +130,6 @@ export function extractReceiptAmount(i: InboxItem): string | null {
  * not financial receipts.
  */
 export function isOtherItem(i: InboxItem): boolean {
-  if (isReceiptItem(i)) return false;
   return i.bucket === "notifications" || i.bucket === "promotions";
 }
 

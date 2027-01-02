@@ -1,6 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, like, lte, or, sql } from "drizzle-orm";
 import { db } from "./db";
+import { recordActivity } from "./activity";
 import { bucketByDay, dublinDay, rangeBoundsMs } from "./cashModel";
 import { topSpenders } from "./dashboard/metrics/finance";
 import { addDaysIso } from "./dashboard/metrics/stats";
@@ -338,13 +339,11 @@ export async function recentActivity(limit = 10) {
 }
 
 export async function logActivity(type: string, message: string, meta?: object) {
-  db.insert(activityLog)
-    .values({
-      type,
-      message,
-      meta: meta ? JSON.stringify(meta) : null,
-    })
-    .run();
+  recordActivity({
+    type,
+    message,
+    meta: meta as Record<string, unknown> | undefined,
+  });
 }
 
 export async function revenueByDay(days = 30) {

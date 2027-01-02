@@ -16,7 +16,7 @@ const { getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db
 const schema = requireLocal("../db/schema") as typeof import("../db/schema");
 const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
 const { recomputeLapsed } = requireLocal("./lapse") as typeof import("./lapse");
-const { stageIdsByRoleOnConn } = requireLocal("./stageRepo") as typeof import("./stageRepo");
+const { pipelineWith } = requireLocal("./index") as typeof import("./index");
 
 let n = 0;
 const ok = (cond: boolean, name: string) => {
@@ -28,8 +28,9 @@ const DAY = 86_400_000;
 const s = h.makeScratchTenant("lapse-import-test");
 try {
   const conn = getTenantDbById(s.tid);
-  const won = stageIdsByRoleOnConn(conn, "won")[0];
-  const lapsed = stageIdsByRoleOnConn(conn, "lapsed")[0];
+  const pipe = pipelineWith({ db: conn, tenantId: s.tid });
+  const won = pipe.stageIdsByRole("won")[0];
+  const lapsed = pipe.stageIdsByRole("lapsed")[0];
   ok(won != null && lapsed != null, "the board has Sale and Lapsed");
 
   const client = (first: string) =>

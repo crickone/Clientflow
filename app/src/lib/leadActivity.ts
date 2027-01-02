@@ -1,14 +1,16 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { leadTimelineActorLabel, listActivityForLead } from "@/lib/activity";
 import { describeArrival, parseArrival } from "@/lib/arrival";
 import { bookedByPackage } from "@/lib/packageBalance";
 import { sessionsLeft } from "@/lib/packageBalanceModel";
 import { CALL_OUTCOMES, formatCallDay, formatCallTime } from "@/lib/leadFlows/callPlan";
 import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
 import type { Lead } from "@/lib/db/schema";
+import { listLeadAutomationMessages } from "@/lib/workflows";
 import { paymentLabel, withoutAdNumber, type ActivityEvent } from "./leadActivityModel";
 
 /**
@@ -46,7 +48,6 @@ const SOURCE: Record<string, string> = {
   gohighlevel: "Imported from GoHighLevel",
   checkout: "Started an online checkout",
 };
-const ACTOR: Record<string, string> = { user: "By the team", agent: "By Adonis", automation: "By a follow-up flow", system: "Automatically" };
 const CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "email", push: "app alert", chat: "chat" };
 
 export function leadActivity(lead: Lead): LeadActivity {
@@ -68,12 +69,7 @@ export function leadActivity(lead: Lead): LeadActivity {
 
   // Stage moves, by name, enriched with exact reasoning from activity_log.
   const moves = db.select().from(schema.leadStageEvents).where(eq(schema.leadStageEvents.leadId, lead.id)).orderBy(asc(schema.leadStageEvents.at)).all();
-  const leadLogs = db
-    .select()
-    .from(schema.activityLog)
-    .where(sql`json_extract(${schema.activityLog.meta}, '$.leadId') = ${lead.id}`)
-    .orderBy(asc(schema.activityLog.createdAt))
-    .all();
+  const leadLogs = listActivityForLead(lead.id);
 
   const stageLogs = leadLogs.filter((l) => l.type === "pipeline.stage");
   const usedStageLogIds = new Set<number>();
@@ -107,7 +103,7 @@ export function leadActivity(lead: Lead): LeadActivity {
           if (colonIdx !== -1) reasonText = matchedLog.message.slice(colonIdx + 1).trim();
         }
       }
-      const actorLabel = isAiSource ? "By Adonis AI" : (ACTOR[m.actor] ?? null);
+      const actorLabel = isAiSource ? "By Adonis AI" : leadTimelineActorLabel(matchedLog?.actor ?? m.actor);
       const detail = [actorLabel, reasonText].filter(Boolean).join(" · ") || null;
       events.push({
         key: `stage-${m.id}`,
@@ -167,24 +163,17 @@ export function leadActivity(lead: Lead): LeadActivity {
     events.push({ key: `call-${c.id}`, kind: "call", at, title, detail: c.note ?? null });
   }
 
-  // What the follow-up flows sent (or failed to send). They are not lead messages.
-  const sent = db
-    .select()
-    .from(schema.automationQueue)
-    .where(and(eq(schema.automationQueue.leadId, lead.id), eq(schema.automationQueue.kind, "message"), inArray(schema.automationQueue.status, ["sent", "failed"])))
-    .all();
-  for (const q of sent) {
-    const at = (q.sentAt ?? q.dueAt).getTime();
-    const ch = CHANNEL[q.channel] ?? q.channel;
-    const failed = q.status === "failed";
-    const body = (q.subject ? `${q.subject}: ` : "") + q.body.replace(/\s+/g, " ").trim();
+  // What automations sent (or failed to send) across both visual workflows and draining legacy flows.
+  for (const m of listLeadAutomationMessages(lead.id)) {
+    const ch = CHANNEL[m.channel] ?? m.channel;
+    const body = (m.subject ? `${m.subject}: ` : "") + m.body.replace(/\s+/g, " ").trim();
     events.push({
-      key: `flow-${q.id}`,
+      key: m.key,
       kind: "flow_message",
-      at,
-      title: failed ? `Follow-up ${ch} did not send` : `Follow-up ${ch} sent`,
-      detail: failed ? (q.error ?? null) : body.length > 160 ? `${body.slice(0, 157)}...` : body,
-      failed,
+      at: m.at,
+      title: m.failed ? `Follow-up ${ch} did not send` : `Follow-up ${ch} sent`,
+      detail: m.failed ? m.error : body.length > 160 ? `${body.slice(0, 157)}...` : body,
+      failed: m.failed,
     });
   }
 

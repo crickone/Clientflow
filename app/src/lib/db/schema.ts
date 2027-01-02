@@ -1751,15 +1751,25 @@ export const pageRevisions = sqliteTable(
   }),
 );
 
-export const activityLog = sqliteTable("activity_log", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  type: text("type").notNull(),
-  message: text("message").notNull(),
-  meta: text("meta"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
-    .notNull()
-    .default(sql`(unixepoch() * 1000)`),
-});
+export const activityLog = sqliteTable(
+  "activity_log",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    meta: text("meta"),
+    actor: text("actor"),
+    leadId: integer("lead_id"),
+    clientId: integer("client_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (t) => ({
+    byLead: index("idx_activity_log_lead_created").on(t.leadId, t.createdAt),
+    byClient: index("idx_activity_log_client_created").on(t.clientId, t.createdAt),
+  }),
+);
 
 // ============ Email marketing (tenant plane) ============
 // GHL-style email marketing add-on (Task 2 — contacts + suppressions + CSV
@@ -4958,11 +4968,13 @@ export const workflowStepLogs = sqliteTable(
     summary: text("summary").notNull().default(""),
     outputJson: text("output_json"),
     error: text("error"),
+    providerMessageId: text("provider_message_id"),
     executedAt: integer("executed_at").notNull(),
   },
   (t) => ({
     byRun: index("idx_workflow_step_logs_run").on(t.runId, t.executedAt),
     byWorkflowStep: index("idx_workflow_step_logs_wf_step").on(t.workflowId, t.stepId),
+    byProviderMsg: index("idx_workflow_step_logs_provider").on(t.providerMessageId),
   }),
 );
 

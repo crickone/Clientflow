@@ -9,8 +9,7 @@ import { tenants } from "@/lib/db/schema";
 import { getAppBaseUrl } from "@/lib/appUrl";
 import { dispatchDueEmailCampaigns } from "@/lib/marketing/schedule";
 import { dispatchDueScheduledPosts, failStuckPosts } from "@/lib/social/schedule";
-import { dispatchDueAutomationQueue } from "@/lib/automations/nurture";
-import { dispatchDueWorkflowRuns } from "@/lib/workflows/engine";
+import { tickAutomations } from "@/lib/workflows";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
 import { syncGoogleReviewsIfStale } from "@/lib/google/business";
 import { syncEmailInboxIfStale } from "@/lib/email/autoSync";
@@ -34,8 +33,9 @@ import { dispatchDueCustomRoutines } from "@/lib/adonis/customRoutinesRunner";
 import { autoCompleteDueAppointments } from "@/lib/appointments/complete";
 import { completeExpiredCampaigns } from "@/lib/campaigns/store";
 import { runOutreachTickForTenant } from "@/lib/outreach/runner";
-import { dispatchDueCallReminders } from "@/lib/calls/calendarSync";
+import { dispatchDueCallReminders } from "@/lib/calls";
 import { runWithConcurrency } from "@/lib/jobs/queueModel";
+import { getBackgroundRunner } from "@/lib/jobs/runner";
 
 /**
  * The dispatch ticker: everything that was booked for a time, sent when that
@@ -58,8 +58,6 @@ import { runWithConcurrency } from "@/lib/jobs/queueModel";
  * tick simply delays the next), every tenant's failure caught so it cannot
  * take the others down with it.
  */
-let started = false;
-let running = false;
 const TICK_MS = 60_000;
 
 export interface DispatchSummary {
@@ -138,14 +136,10 @@ async function runTenant(tenantId: number, baseUrl: string, summary: DispatchSum
       console.error(`[dispatch] tenant ${tenantId} scheduled blog posts failed:`, err);
     }
     try {
-      summary.nurtureSent += await dispatchDueAutomationQueue(tenantId, Date.now(), baseUrl);
+      const auto = await tickAutomations(tenantId, { now: Date.now(), baseUrl });
+      summary.nurtureSent += auto.legacyMessagesSent;
     } catch (err) {
-      console.error(`[dispatch] tenant ${tenantId} nurture queue failed:`, err);
-    }
-    try {
-      await dispatchDueWorkflowRuns(tenantId, Date.now(), baseUrl);
-    } catch (err) {
-      console.error(`[dispatch] tenant ${tenantId} workflows failed:`, err);
+      console.error(`[dispatch] tenant ${tenantId} automations tick failed:`, err);
     }
     // Gift vouchers bought for a date: emailed at 09:00 Irish time that day.
     // Not gated on the store flag, so a voucher already paid for is still
@@ -292,58 +286,53 @@ export async function runDispatchOnce(): Promise<DispatchSummary> {
   return summary;
 }
 
-async function tick(): Promise<void> {
-  if (running) return;
-  running = true;
-  try {
-    await runDispatchOnce();
-  } catch (err) {
-    console.error("[dispatch] tick failed:", err);
-  } finally {
-    running = false;
-  }
+function isNonEmptyDispatch(s: DispatchSummary): boolean {
+  return (
+    s.emailsStarted > 0 ||
+    s.postsPublished > 0 ||
+    s.blogsPublished > 0 ||
+    s.nurtureSent > 0 ||
+    s.vouchersSent > 0
+  );
 }
 
+/**
+ * Arm the minute dispatch ticker and its one-shot boot maintenance jobs on the
+ * shared Background runner (`.unref()`-safe, overlap-locked, `job_runs`-observable
+ * on non-empty or failing ticks).
+ */
 export function startDispatchTicker(): void {
-  const g = globalThis as { __adonisDispatchTicker?: boolean };
-  if (started || g.__adonisDispatchTicker) return;
-  started = true;
-  g.__adonisDispatchTicker = true;
-  // A short delay after boot so the DBs are open and migrations have run,
-  // then every minute.
-  //
-  // Both timers are unref'd: a pending timer otherwise keeps the Node event
-  // loop alive by itself, and this module starts one the moment it is
-  // imported. Under `next start` that is invisible, because the HTTP server
-  // holds the process open anyway and unref'd timers still fire on schedule.
-  // It matters everywhere else: a script or a test that imports anything from
-  // this file would never exit, which is exactly what happened when a test
-  // first reached for runDispatchForTenant.
-  setTimeout(() => void tick(), 75_000).unref();
-  // An EMAIL_TOKEN_SECRET rotation in progress: re-encrypt what is still under
-  // the previous key (lib/security/resealSecrets.ts). A no-op otherwise.
+  if (process.env.NEXT_PHASE === "phase-production-build") return;
+  const runner = getBackgroundRunner();
+  runner.start({
+    key: "dispatch_ticker",
+    label: "Dispatch ticker",
+    schedule: { kind: "interval", intervalMs: TICK_MS, initialDelayMs: 75_000 },
+    recordPolicy: "non_empty_or_error",
+    isNonEmpty: isNonEmptyDispatch,
+    run: () => runDispatchOnce(),
+  });
+
   if (process.env.EMAIL_TOKEN_SECRET_PREVIOUS) {
-    setTimeout(() => {
-      try {
+    runner.start({
+      key: "reseal_secrets",
+      label: "Secret key rotation reseal",
+      schedule: { kind: "once", delayMs: 60_000 },
+      recordPolicy: "never",
+      run: () => {
         resealAllSecrets();
-      } catch (err) {
-        console.error("[security] reseal failed:", err);
-      }
-    }, 60_000).unref();
+      },
+    });
   }
-  // Once per process: move any video files still in the old shared uploads
-  // folders into their tenants' own (lib/video/uploadPaths). Idempotent.
-  setTimeout(() => {
-    try {
+
+  runner.start({
+    key: "legacy_uploads_sweep",
+    label: "Legacy uploads sweep",
+    schedule: { kind: "once", delayMs: 45_000 },
+    recordPolicy: "never",
+    run: () => {
       const moved = sweepLegacyUploads(listTenants().map((t) => t.id));
       if (moved) console.log(`[uploads] moved ${moved} file(s) into tenant folders`);
-    } catch (err) {
-      console.error("[uploads] sweep failed:", err);
-    }
-  }, 45_000).unref();
-  setInterval(() => void tick(), TICK_MS).unref();
-}
-
-if (process.env.NEXT_PHASE !== "phase-production-build") {
-  startDispatchTicker();
+    },
+  });
 }

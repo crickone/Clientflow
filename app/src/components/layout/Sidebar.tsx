@@ -16,52 +16,14 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/DropdownMenu";
 import {
-  Activity,
-  BarChart3,
-  Binoculars,
-  Building2,
-  Target,
-  Bot,
-  Calendar,
-  CalendarClock,
-  CalendarDays,
-  CalendarRange,
   Check,
-  CheckSquare,
   ChevronsUpDown,
-  Clapperboard,
-  ClipboardCheck,
-  ClipboardList,
-  CreditCard,
-  Dumbbell,
-  Gift,
-  Globe,
-  GraduationCap,
   HelpCircle,
   KeyRound,
-  LayoutDashboard,
   LogOut,
-  Megaphone,
-  MessageCircle,
-  MessagesSquare,
-  Package as PackageIcon,
-  ReceiptText,
-  Rocket,
-  Salad,
   Search,
-  Send,
   Settings as SettingsIcon,
-  Shield,
-  ShoppingBag,
-  Smartphone,
-  Sparkles,
-  Trophy,
-  UserCog,
-  Users,
-  Video,
-  BookUser,
   X,
-  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -69,24 +31,19 @@ import { AdonisMark } from "@/components/ui/AdonisMark";
 import { LogoLoader, finishSwitchLoader } from "@/components/ui/LogoLoader";
 import { useVocab } from "@/components/providers/VocabProvider";
 import { Logo } from "@/components/ui/Logo";
-import type { Vocab } from "@/lib/vocabulary";
-import { pathAllowed, type FeatureFlags } from "@/lib/features";
-import { modeAllows, type SchedulingMode } from "@/lib/scheduling/mode";
+import type { FeatureFlags } from "@/lib/features";
+import type { SchedulingMode } from "@/lib/scheduling/mode";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { getNavIcon } from "@/components/layout/NavIcon";
 import {
   ADONIS_LINK_DEF,
   DASHBOARD_LINK_DEF,
-  NAV_GROUP_DEFS,
-  NAV_TOP_DEFS,
-  PALETTE_SUB_GROUP_DEFS,
-  type NavGroupDef,
-  type NavIconKey,
-  type NavLinkDef,
-} from "@/lib/ui/navStructure";
-import {
+  buildMobileNav,
   buildPrimaryRailWorkspaces,
+  isMobileLinkActive,
   resolveActiveWorkspace,
-} from "@/lib/ui/workspaceNav";
+  type NavLinkDef,
+} from "@/lib/ui/navigation";
 
 export type SidebarUser = {
   id: number;
@@ -101,156 +58,6 @@ export type SidebarAccount = {
   name: string;
   role: "admin" | "staff";
 };
-
-type NavLink = {
-  href: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  adminOnly?: boolean;
-  /** Restrict this item to specific tenant slugs (e.g. Renova-only modules). */
-  tenants?: string[];
-  /** Show only when this scheduling mode is active (Appointments vs Timetable). */
-  mode?: "appointments" | "timetable";
-  /** Highlight only on an exact path match (not startsWith). */
-  exact?: boolean;
-  /** When set, the label is taken from the active venue vocabulary. */
-  labelKey?: keyof Vocab;
-  /** Show a small nudge dot at the row's right edge. */
-  dot?: boolean;
-};
-type NavGroup = {
-  label: string;
-  /** When set, the heading is taken from the active venue vocabulary ("Coaching" on a gym, "Programmes" in a clinic). */
-  labelKey?: keyof Vocab;
-  icon: typeof LayoutDashboard;
-  adminOnly?: boolean;
-  /** Children may themselves be groups — the sidebar renders up to two levels of nesting. */
-  children: NavEntry[];
-};
-type NavEntry = NavLink | NavGroup;
-
-const isGroup = (e: NavEntry): e is NavGroup => "children" in e;
-
-/** True if `item`'s href matches (or is the route family of) the current path. */
-function isActiveLink(
-  item: NavLink,
-  pathname: string | null,
-  schedulingMode: SchedulingMode,
-): boolean {
-  if (!pathname) return false;
-  if (item.href === "/dashboard") return pathname === "/dashboard" || pathname === "/" || pathname.startsWith("/dashboard/");
-  if (item.href === "/adonis") return pathname.startsWith("/adonis");
-  if (item.href === "/clients") return pathname.startsWith("/clients") || pathname.startsWith("/contacts");
-  if (item.href === "/appointments") {
-    return (
-      pathname.startsWith("/appointments") ||
-      ((schedulingMode === "appointments" || schedulingMode === "hybrid") && pathname.startsWith("/calendar"))
-    );
-  }
-  if (item.href === "/timetable") {
-    return (
-      pathname.startsWith("/timetable") ||
-      pathname.startsWith("/attendance") ||
-      (schedulingMode === "timetable" && pathname.startsWith("/calendar"))
-    );
-  }
-  if (item.href === "/marketing/campaigns") {
-    return (
-      pathname.startsWith("/marketing/campaigns") ||
-      pathname.startsWith("/marketing/schedule") ||
-      pathname.startsWith("/marketing/calendar") ||
-      pathname.startsWith("/marketing/research")
-    );
-  }
-  if (item.href === "/packages") {
-    return (
-      pathname.startsWith("/packages") ||
-      pathname.startsWith("/vouchers") ||
-      (schedulingMode === "appointments" && pathname.startsWith("/memberships"))
-    );
-  }
-  if (item.href === "/memberships") {
-    return (
-      pathname.startsWith("/memberships") ||
-      pathname.startsWith("/session-packages") ||
-      (schedulingMode === "timetable" && pathname.startsWith("/vouchers"))
-    );
-  }
-  if (item.href === "/settings") {
-    return pathname.startsWith("/settings") || pathname.startsWith("/my-app") || pathname.startsWith("/change-password");
-  }
-  return item.exact ? pathname === item.href : pathname.startsWith(item.href);
-}
-
-const ICONS: Record<NavIconKey, typeof LayoutDashboard> = {
-  adonis: Bot,
-  home: LayoutDashboard,
-  activity: Activity,
-  inbox: MessagesSquare,
-  calls: Video,
-  tasks: CheckSquare,
-  leads: Sparkles,
-  people: Users,
-  contacts: BookUser,
-  appointments: CalendarDays,
-  timetable: CalendarRange,
-  diary: CalendarClock,
-  reports: BarChart3,
-  campaigns: Megaphone,
-  outreach: Building2,
-  contentStudio: Clapperboard,
-  ads: Target,
-  broadcasts: Send,
-  whatsapp: MessageCircle,
-  automations: Zap,
-  website: Globe,
-  competitors: Binoculars,
-  calendar: Calendar,
-  programmes: GraduationCap,
-  nutrition: Salad,
-  workouts: Dumbbell,
-  forms: ClipboardList,
-  attendance: ClipboardCheck,
-  commerce: ShoppingBag,
-  receipts: ReceiptText,
-  memberships: CreditCard,
-  packagePlans: PackageIcon,
-  bundles: PackageIcon,
-  vouchers: Gift,
-  settings: SettingsIcon,
-  staff: UserCog,
-  clientApp: Smartphone,
-  training: GraduationCap,
-  setup: Rocket,
-  squads: Shield,
-  fixtures: Trophy,
-};
-
-const toNavLink = (def: NavLinkDef): NavLink => {
-  const { iconKey, ...rest } = def;
-  return { ...rest, icon: ICONS[iconKey] };
-};
-
-const toNavGroup = (def: NavGroupDef): NavGroup => ({
-  label: def.label,
-  labelKey: def.labelKey,
-  icon: ICONS[def.iconKey],
-  adminOnly: def.adminOnly,
-  children: def.children.map(toNavLink),
-});
-
-/** The flagship item — pinned above Home, rendered with the ADONIS mark. */
-export const ADONIS_LINK: NavLink = toNavLink(ADONIS_LINK_DEF);
-export const DASHBOARD_LINK: NavLink = toNavLink(DASHBOARD_LINK_DEF);
-
-/**
- * Core daily destinations (flat at the top of the rail), followed by four
- * single-level headed sections. Exported alongside PALETTE_SUB_GROUPS so
- * CommandPalette (Cmd+K) indexes the exact same tree + workspace sub-tabs.
- */
-export const NAV_TOP: NavLink[] = NAV_TOP_DEFS.map(toNavLink);
-export const NAV_GROUPS: NavGroup[] = NAV_GROUP_DEFS.map(toNavGroup);
-export const PALETTE_SUB_GROUPS: NavGroup[] = PALETTE_SUB_GROUP_DEFS.map(toNavGroup);
 
 function initialsFor(name: string | null | undefined, fallback: string): string {
   const clean = (name ?? "").trim();
@@ -321,7 +128,7 @@ export function Sidebar({
   const isAdmin = user.role === "admin";
   const activeWorkspace = resolveActiveWorkspace(pathname);
 
-  const railWorkspaces = buildPrimaryRailWorkspaces({
+  const navCtx = {
     isAdmin,
     tenantSlug,
     schedulingMode,
@@ -329,33 +136,15 @@ export function Sidebar({
     vocab,
     navBadges,
     showSetup,
-  });
+  };
+  const railWorkspaces = buildPrimaryRailWorkspaces(navCtx);
 
   const railPinned = railMenuOpen || railBellOpen || railAccountOpen;
   const userInitials = initialsFor(user.name, user.email);
   const businessInitials = initialsFor(businessName, "A");
 
-  // Mobile drawer filtering (full labeled navigation for phones).
-  const linkAllowed = (l: NavLink) =>
-    (!l.adminOnly || isAdmin) &&
-    (!l.tenants || l.tenants.includes(tenantSlug)) &&
-    modeAllows(l.mode, schedulingMode) &&
-    pathAllowed(featureFlags, l.href) &&
-    (l.href !== "/setup" || showSetup);
-  const filterEntry = (e: NavEntry): NavEntry | null => {
-    if (isGroup(e)) {
-      if (e.adminOnly && !isAdmin) return null;
-      const children = e.children.map(filterEntry).filter((c): c is NavEntry => c !== null);
-      return children.length ? { ...e, children } : null;
-    }
-    return linkAllowed(e) ? e : null;
-  };
-  const showAdonis = linkAllowed(ADONIS_LINK);
-  const showDashboard = linkAllowed(DASHBOARD_LINK);
-  const visibleGroups = NAV_GROUPS.map((g) => filterEntry(g) as NavGroup | null).filter(
-    (g): g is NavGroup => g !== null,
-  );
-  const topLinks = NAV_TOP.filter(linkAllowed);
+  // Mobile drawer filtering through the exact same Workspace navigation visibility gate.
+  const { showAdonis, showDashboard, topLinks, groups: visibleGroups } = buildMobileNav(navCtx);
 
   async function signOut() {
     setSigningOut(true);
@@ -386,9 +175,9 @@ export function Sidebar({
     transition: "background 0.15s var(--ease), color 0.15s var(--ease)",
   };
 
-  function renderMobileLink(item: NavLink) {
-    const active = isActiveLink(item, pathname, schedulingMode);
-    const Icon = item.icon;
+  function renderMobileLink(item: NavLinkDef) {
+    const active = isMobileLinkActive(item, pathname, schedulingMode);
+    const Icon = getNavIcon(item.iconKey);
     const badge = navBadges[item.href] ?? 0;
     return (
       <Link
@@ -456,8 +245,8 @@ export function Sidebar({
     );
   }
 
-  function renderMobileAdonisLink(item: NavLink) {
-    const active = isActiveLink(item, pathname, schedulingMode);
+  function renderMobileAdonisLink(item: NavLinkDef) {
+    const active = isMobileLinkActive(item, pathname, schedulingMode);
     const attention = navBadges["/adonis"] ?? 0;
     return (
       <Link
@@ -566,7 +355,7 @@ export function Sidebar({
           <div className="macro-rail-main">
             {railWorkspaces.map((ws) => {
               const active = activeWorkspace === ws.id;
-              const Icon = ICONS[ws.iconKey];
+              const Icon = getNavIcon(ws.iconKey);
               return (
                 <Link
                   key={ws.id}
@@ -729,8 +518,8 @@ export function Sidebar({
         >
           {(showAdonis || showDashboard) && (
             <div style={{ marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--hairline)" }}>
-              {showAdonis && renderMobileAdonisLink(ADONIS_LINK)}
-              {showDashboard && renderMobileLink(DASHBOARD_LINK)}
+              {showAdonis && renderMobileAdonisLink(ADONIS_LINK_DEF)}
+              {showDashboard && renderMobileLink(DASHBOARD_LINK_DEF)}
             </div>
           )}
           {topLinks.length > 0 && (
@@ -741,7 +530,7 @@ export function Sidebar({
           {visibleGroups.map((group) => (
             <div key={group.label} className="nav-section">
               <div className="nav-heading">{group.labelKey ? vocab[group.labelKey] : group.label}</div>
-              {group.children.map((c) => (!isGroup(c) ? renderMobileLink(c) : null))}
+              {group.children.map((c) => renderMobileLink(c))}
             </div>
           ))}
         </nav>

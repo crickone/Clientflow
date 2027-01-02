@@ -10,7 +10,7 @@ import { getCurrentMembership } from "@/lib/auth";
 import { getImportedPerson } from "@/lib/ghlImport/store";
 import { listAssignableStaff } from "@/lib/leadFlows/assignment";
 import { listLeadCalls } from "@/lib/leadFlows/calls";
-import { leadFlowStatus } from "@/lib/leadFlows/runs";
+import { getLeadAutomationStatus } from "@/lib/workflows";
 import { getLead } from "@/lib/leads";
 import type { LeadMessage } from "@/lib/db/schema";
 import { conversationThread } from "@/lib/conversation";
@@ -43,7 +43,7 @@ export default async function LeadDetailPage(
   const voice = voiceAvailability();
   const membership = getCurrentMembership();
   const staff = membership ? listAssignableStaff(membership.tenant.id).map((s) => ({ userId: s.userId, name: s.name })) : [];
-  const flow = leadFlowStatus(id);
+  const flow = getLeadAutomationStatus(id);
   const calls = listLeadCalls(id).map((c) => ({
     id: c.id,
     kind: c.kind,

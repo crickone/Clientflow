@@ -21,16 +21,13 @@ if (process.env.NEXT_PHASE !== "phase-production-build") {
     seedDefaultSite(sqlite); // CMS: ensure the default "renova" Site exists
   }
 
-  // Arm the nightly backup + daily lapse on the always-on server (production
-  // only). Lives here rather than instrumentation.ts so the better-sqlite3/S3
-  // chain stays in the Node-only graph and is never compiled for the Edge runtime.
+  // Arm background jobs (including production-only nightly backup and daily lapse)
+  // through the single Background runner coordinator. Dynamic import keeps the
+  // better-sqlite3/S3 chain in the Node-only graph and out of Edge bundles.
   if (process.env.NODE_ENV === "production") {
-    import("@/lib/backup/scheduler")
-      .then((m) => m.scheduleNightlyBackup())
-      .catch((e) => console.error("[backup] scheduler arm failed:", e));
-    import("@/lib/pipeline/lapseScheduler")
-      .then((m) => m.scheduleDailyLapse())
-      .catch((e) => console.error("[pipeline] lapse scheduler arm failed:", e));
+    import("@/lib/jobs/boot")
+      .then((m) => m.ensureBackgroundJobsStarted())
+      .catch((e) => console.error("[jobs] background runner boot failed:", e));
   }
 }
 

@@ -61,6 +61,40 @@ export async function recordJobRun<T>(key: string, label: string, fn: () => Prom
   return out;
 }
 
+/**
+ * Record an already-completed job run in a single INSERT. Used by high-frequency
+ * minute ticks (`recordPolicy: "non_empty_or_error"`) so idle ticks write zero
+ * rows while every active or failing tick still appears in `job_runs`.
+ */
+export function recordCompletedJobRun(input: {
+  key: string;
+  label: string;
+  startedAt: number;
+  finishedAt: number;
+  ok: boolean;
+  error?: string | null;
+  detail?: unknown;
+}): void {
+  try {
+    controlSqlite
+      .prepare(
+        "INSERT INTO job_runs (key, label, started_at, finished_at, ok, duration_ms, error, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        input.key,
+        input.label,
+        input.startedAt,
+        input.finishedAt,
+        input.ok ? 1 : 0,
+        Math.max(0, input.finishedAt - input.startedAt),
+        input.error ?? null,
+        input.detail === undefined ? null : safeJson(input.detail),
+      );
+  } catch (err) {
+    console.error("[jobs] could not record completed run of", input.key, err);
+  }
+}
+
 const DAY_MS = 86400000;
 
 /** Drop job runs and health snapshots older than keepDays. */

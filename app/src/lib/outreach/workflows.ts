@@ -17,7 +17,7 @@ import {
   enrichPendingProspectsForCampaign,
   type BatchEnrichResult,
 } from "@/lib/outreach/enrich";
-import type { StageActor } from "@/lib/pipeline/stageEvents";
+import type { StageActor } from "@/lib/pipeline";
 import { placesConfigured } from "@/lib/research/places";
 import {
   ResearchCapError,

@@ -55,8 +55,54 @@ assert.equal(inboundEmailBucket({ fromName: null, fromEmail: "noreply@example.co
 // The Unread view: unread and in the people pile.
 assert.equal(inUnreadView({ unread: true, bucket: "people" }), true);
 assert.equal(inUnreadView({ unread: false, bucket: "people" }), false);
+assert.equal(inUnreadView({ unread: true, bucket: "receipts" }), false);
 assert.equal(inUnreadView({ unread: true, bucket: "promotions" }), false);
 assert.equal(inUnreadView({ unread: true, bucket: "notifications" }), false);
+
+// First-class receipts bucket: payment receipts, invoices, and payouts go to "receipts",
+// never inflating "people" or unread badges, while failed payments stay "notifications"
+// and a real client replying "Re: Your receipt" stays in "people".
+assert.equal(
+  inboundEmailBucket({
+    fromName: "Stripe",
+    fromEmail: "receipts@stripe.com",
+    hasUnsubscribe: 0,
+    subject: "Your receipt from Stripe (#1234) €120.00",
+    snippet: "Receipt for your payment of €120.00",
+  }),
+  "receipts",
+);
+assert.equal(
+  inboundEmailBucket({
+    fromName: "Ballygowan Accounts",
+    fromEmail: "accounts@supplier.ie",
+    hasUnsubscribe: 0,
+    subject: "Tax Invoice #4491",
+    snippet: "Amount paid €84.00",
+  }),
+  "receipts",
+);
+assert.equal(
+  inboundEmailBucket({
+    fromName: "LegitFit",
+    fromEmail: "noreply@legitfit.com",
+    hasUnsubscribe: 0,
+    subject: "Payment Failed for Juliana",
+    snippet: "A recent payment from one of your clients has failed.",
+  }),
+  "notifications",
+);
+assert.equal(
+  inboundEmailBucket({
+    fromName: "Jane Doe",
+    fromEmail: "jane@gmail.com",
+    hasUnsubscribe: 0,
+    subject: "Re: Your receipt R-000119 from Optimal Health",
+    snippet: "Thanks so much, see you Friday!",
+    isReply: true,
+  }),
+  "people",
+);
 
 // Human replies to our nurture drips often quote our own Unsubscribe footer:
 // keep them in "people" instead of burying them in promotions.

@@ -4,7 +4,7 @@
  * No I/O, so the server (inbox list) and tests share them.
  */
 
-export type InboxBucket = "people" | "notifications" | "promotions";
+export type InboxBucket = "people" | "receipts" | "notifications" | "promotions";
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: "&",
@@ -142,6 +142,58 @@ const NOTIFY_DOMAINS = /(?:^|\.)(?:facebookmail\.com|stripe\.com|paypal\.(?:com|
 
 const REPLY_SUBJECT_RE = /^(?:re|fwd?):\s/i;
 
+const RECEIPT_SUBJECT_RE =
+  /\b(payment receipt|tax invoice|vat invoice|your receipt|receipt from|receipt for|payment received|payment confirmation|payment succeeded|your invoice|invoices?\b|invoice\s*#?\s*\d+|credit note|billing statement|order confirmation|purchase confirmation|payout|direct debit (?:payment|receipt|confirmation|collected)|transaction receipt|your bill is ready|new bill|statement ready|remittance|refund processed|refund confirmation|charge succeeded)\b/i;
+
+const RECEIPT_SNIPPET_RE =
+  /\b(receipt for your payment|amount paid|total paid|payment received|payment of\s*[€$£]|invoice\s*#\s*[a-z0-9-]+|vat invoice|billing statement|direct debit payment|has been charged|payout of\s*[€$£]|thank you for your payment|payment confirmation|e-?invoice|latest invoices)\b/i;
+
+const NOT_RECEIPT_RE =
+  /\b(payment failed|failed payment|payment (?:was )?declined|card (?:was )?declined|payment unsuccessful|unable to (?:process|charge|collect)|could not (?:be )?charged|charge failed|direct debit (?:failed|cancelled|rejected|bounced)|set up direct debit|mandate cancelled|payment overdue|past due|action required|update your payment|update payment method|expiring card|card expiring|subscription cancelled|membership cancelled|failed to renew|renewal failed|payment retry|retry payment|has failed)\b/i;
+
+const RECEIPT_LOCAL_RE =
+  /^(?:receipts?|invoices?|billing|payments?|payouts?|remittance|accounts?payable|finance|orders?)(?:[-_.+].*)?$/i;
+
+const RECEIPT_PROCESSOR_DOMAINS =
+  /(?:^|\.)(?:stripe\.com|gocardless\.com|paypal\.(?:com|ie|co\.uk)|sumup\.com|square\.com|squareup\.com|revolut\.com|wise\.com|xero\.com|intuit\.com|quickbooks\.com|paddle\.com|chargebee\.com|clover\.com|worldpay\.com|elavon\.com|flogas\.ie|electricireland\.ie|bordgais\.ie|vodafone\.ie|eir\.ie|three\.ie|aib\.ie|bankofireland\.com|ptsb\.ie|aws\.amazon\.com|vercel\.com|railway\.app|google\.com|apple\.com|meta\.com|facebookmail\.com)$/i;
+
+const RECEIPT_PAYMENT_WORD_RE =
+  /\b(receipt|invoice|bill|statement|payment|paid|payout|charged|refund|order|subscription|direct debit|renewal|total|amount|€\s?\d|\$\s?\d|£\s?\d)\b/i;
+
+const PROMO_GUARD_RE =
+  /\b(flash sale|%\s*off|black friday|unsubscribe from offers|promo code|discount code|free shipping|shop now)\b/i;
+
+/**
+ * True when an incoming email is an actual payment receipt, invoice, payout,
+ * bill, or order confirmation. Explicitly excludes failed/declined payment
+ * alerts, direct debit setup prompts, and promotional blasts.
+ */
+export function isInboundReceiptEmail(input: {
+  fromEmail: string;
+  subject?: string | null;
+  snippet?: string | null;
+  isPromotion?: boolean;
+}): boolean {
+  const subject = decodeEntities(input.subject ?? "");
+  const snippet = cleanSnippet(input.snippet ?? "");
+  const combined = `${subject} ${snippet}`;
+  if (NOT_RECEIPT_RE.test(combined)) return false;
+  if (input.isPromotion && PROMO_GUARD_RE.test(combined)) return false;
+
+  if (RECEIPT_SUBJECT_RE.test(subject)) return true;
+  if (RECEIPT_SNIPPET_RE.test(snippet)) return true;
+
+  const addr = input.fromEmail.toLowerCase();
+  const [local = "", domain = ""] = addr.split("@");
+  if (RECEIPT_LOCAL_RE.test(local) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
+    return true;
+  }
+  if (RECEIPT_PROCESSOR_DOMAINS.test(domain) && RECEIPT_PAYMENT_WORD_RE.test(combined)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * System-sent automated outbound subjects (receipts, vouchers, booking
  * confirmations, lead auto-responders, auth emails). Combined with repeated
@@ -158,11 +210,13 @@ export function isAutomatedOutboundSubject(subject: string | null | undefined): 
 }
 
 /**
- * Which pile an email goes in. Anything we sent, or from a person, is
- * "people". Automated senders (noreply, notifications, receipts) are
- * "notifications". Bulk mail carrying an unsubscribe link is "promotions",
- * EXCEPT real human replies (`isReply` or `Re:` subject) whose quoted footer
- * merely echoed back our own unsubscribe link.
+ * Which pile an email goes in. Single canonical classifier shared by the
+ * server inbox list, unread count queries, and the client UI:
+ *  - outbound sends or human replies from people -> "people";
+ *  - incoming payment receipts, invoices, bills, payouts -> "receipts";
+ *  - automated senders (noreply, notifications, failed payments) -> "notifications";
+ *  - bulk mail carrying an unsubscribe link -> "promotions" (unless rescued
+ *    as a human reply whose quoted footer echoed our own unsubscribe link).
  */
 export function classifyEmail(input: {
   direction: "in" | "out";
@@ -170,17 +224,37 @@ export function classifyEmail(input: {
   fromName: string | null;
   hasUnsubscribe: boolean;
   subject?: string | null;
+  snippet?: string | null;
   isReply?: boolean;
 }): InboxBucket {
   if (input.direction === "out") return "people";
   const local = input.fromEmail.split("@")[0] ?? "";
   const rawName = input.fromName ?? "";
   const domain = input.fromEmail.split("@")[1] ?? "";
-  if (NOTIFY_LOCAL.test(local) || NOTIFY_ANYWHERE.test(local) || NOTIFY_DOMAINS.test(domain) || /\bno[-_ ]?reply\b/i.test(rawName)) {
-    return "notifications";
-  }
+  const isNotify =
+    NOTIFY_LOCAL.test(local) ||
+    NOTIFY_ANYWHERE.test(local) ||
+    NOTIFY_DOMAINS.test(domain) ||
+    /\bno[-_ ]?reply\b/i.test(rawName);
   const humanReply = Boolean(input.isReply || REPLY_SUBJECT_RE.test((input.subject ?? "").trim()));
-  if (input.hasUnsubscribe && !humanReply) return "promotions";
+  const isPromotion = !isNotify && input.hasUnsubscribe && !humanReply;
+
+  // A real person replying on a thread (e.g. "Re: Your receipt - thanks!")
+  // stays in "people"; otherwise incoming receipts/invoices go to "receipts".
+  if (
+    !(!isNotify && humanReply) &&
+    isInboundReceiptEmail({
+      fromEmail: input.fromEmail,
+      subject: input.subject,
+      snippet: input.snippet,
+      isPromotion,
+    })
+  ) {
+    return "receipts";
+  }
+
+  if (isNotify) return "notifications";
+  if (isPromotion) return "promotions";
   return "people";
 }
 
@@ -193,6 +267,7 @@ export function inboundEmailBucket(lastIn: {
   fromEmail: string | null;
   hasUnsubscribe: boolean | number;
   subject?: string | null;
+  snippet?: string | null;
   isReply?: boolean;
 }): InboxBucket {
   const party = displaySender(lastIn.fromName, lastIn.fromEmail);
@@ -202,6 +277,7 @@ export function inboundEmailBucket(lastIn: {
     fromName: lastIn.fromName,
     hasUnsubscribe: !!lastIn.hasUnsubscribe,
     subject: lastIn.subject,
+    snippet: lastIn.snippet,
     isReply: lastIn.isReply,
   });
 }

@@ -8,6 +8,7 @@ import { listInboxItems } from "@/lib/inbox/unified";
 import { conversationOwner } from "@/lib/messaging/conversationOwner";
 import { isGoogleProfileConnected, syncGoogleReviewsIfStale } from "@/lib/google/business";
 import { INBOX_OPEN_SYNC_GAP_MS, syncEmailInboxIfStale } from "@/lib/email/autoSync";
+import { getTenantLocale } from "@/lib/locale/regionStore";
 import { getVenueType } from "@/lib/settings";
 import { getVocab } from "@/lib/vocabulary";
 import { runWithTenant } from "@/lib/db/tenant";
@@ -28,6 +29,7 @@ export default async function CommunicationPage(
   const searchParams = await props.searchParams;
   await requireUserPage();
   const vocab = getVocab(getVenueType());
+  const locale = getTenantLocale();
   const membership = getCurrentMembership()!;
   const tenantId = membership.tenant.id;
   // With Gmail or IMAP connected the inbox is two-way; otherwise email is the
@@ -63,6 +65,7 @@ export default async function CommunicationPage(
         initialView={searchParams?.view ?? null}
         connected={{ whatsapp: isWhatsAppConfigured(), meta: listFacebookPages(tenantId).length > 0, google: isGoogleProfileConnected(tenantId) }}
         isAdmin={membership.role === "admin"}
+        timeZone={locale.timeZone}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 import "server-only";
-import { arrivalToInherit, parseArrival } from "@/lib/arrival";
-import { findEarlierArrivals } from "@/lib/arrivalInherit";
+import { parseArrival } from "@/lib/arrival";
+import { resolveInheritedArrival } from "@/lib/attribution";
 import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -8,17 +8,14 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { activityLog, leads, offerOrders, packages } from "@/lib/db/schema";
 import { getCampaign, getCampaignLandingUrl } from "@/lib/campaigns/store";
 import { ACCESS_PARAM, getOfferAccessKey } from "./access";
-import { cancelSequences, enrolLeadInSequence } from "@/lib/automations/nurture";
 import { enquiryArrived } from "@/lib/leads/intake";
-import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
+import { defaultPipelineId, leadIdForClient, pipelineForCampaign } from "@/lib/pipeline";
 import { splitFullName } from "@/lib/humanName";
 import { findOrCreateClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { recordMoney, recordRefund } from "@/lib/money/record";
 import { fireTrigger } from "@/lib/automations";
-import { emitWorkflowEvent } from "@/lib/workflows/events";
-import { stopLeadSequenceWorkflowRuns, stopWorkflowRunsForContact } from "@/lib/workflows/engine";
-import { leadIdForClient } from "@/lib/pipeline/stage";
+import { emitAutomationEvent, stopAutomations } from "@/lib/workflows";
 import { notifyOfferSale } from "@/lib/notifications/notify";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs, type EmailAttachment } from "@/lib/email";
 import { receiptAttachment } from "@/lib/receipts/email";
@@ -130,18 +127,15 @@ export async function fulfilCheckout(
           // A buyer back on a later visit (follow-up email, Lead Ad, website
           // enquiry, saved link) pays with no record of the ad: inherit their
           // latest traced arrival across all channels within 30 days.
-          const inherited = arrivalToInherit(
-            parseArrival(order.arrival),
-            findEarlierArrivals({
-              email,
-              phone: phone || null,
-              clientId: client.id,
-              excludeOfferOrderId: order.id,
-              now: paidAtMs,
-            }),
-            paidAtMs,
-          );
-          const arrival = inherited ?? parseArrival(order.arrival);
+          const { arrival, inherited } = resolveInheritedArrival({
+            own: parseArrival(order.arrival),
+            firstName: firstName || client.firstName,
+            email,
+            phone: phone || null,
+            clientId: client.id,
+            excludeOfferOrderId: order.id,
+            now: paidAtMs,
+          });
 
           db.update(offerOrders)
             .set({
@@ -174,13 +168,8 @@ export async function fulfilCheckout(
             // They bought: an earlier unfinished checkout of theirs stops chasing them.
             if (email) {
               for (const a of db.select({ id: leads.id }).from(leads).where(sql`${leads.source} = 'checkout' and lower(${leads.email}) = ${email}`).all()) {
-                cancelSequences(a.id, ["checkout_abandoned"]);
-                try {
-                  stopWorkflowRunsForContact({ leadId: a.id }, "stopOnPurchased", "Completed offer purchase");
-                  stopLeadSequenceWorkflowRuns(a.id, "Completed offer purchase", { only: ["checkout_abandoned"] });
-                } catch (err) {
-                  console.error(`[offers] could not stop checkout workflow runs for lead #${a.id}:`, err);
-                }
+                stopAutomations({ kind: "contact", leadId: a.id, scope: "checkout_only" }, "Completed offer purchase");
+                stopAutomations({ kind: "contact", leadId: a.id, scope: "purchased" }, "Completed offer purchase");
               }
             }
             return { leadId };
@@ -193,7 +182,7 @@ export async function fulfilCheckout(
     );
     // A buyer who was not a client yet gets the "New client" automation, as a client added on the screen does.
     if (newClient) await fireTrigger("new_client_created", client.id);
-    await emitWorkflowEvent({
+    await emitAutomationEvent({
       type: "offer.purchased",
       clientId: client.id,
       leadId: leadIdForClient(client.id),
@@ -319,8 +308,7 @@ export async function recoverAbandonedCheckout(tenantId: number, session: Checko
         const key = getOfferAccessKey(campaign.id);
         offerLink = url ? (key ? `${url}${url.includes("?") ? "&" : "?"}${ACCESS_PARAM}=${encodeURIComponent(key)}` : url) : null;
       }
-      enrolLeadInSequence(lead, "checkout_abandoned", { offerName: offer.title, offerLink: offerLink ?? "" });
-      await emitWorkflowEvent({
+      await emitAutomationEvent({
         type: "checkout.abandoned",
         leadId: lead.id,
         offerId: offer.id,

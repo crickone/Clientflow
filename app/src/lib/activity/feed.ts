@@ -3,6 +3,7 @@ import "server-only";
 import { desc, isNotNull, ne, or } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
+import { normalizeActivityActor, resolveActivityPeople, workflowTriggerLabel } from "./index";
 
 export type ActivityCategory =
   | "pipeline"
@@ -94,35 +95,6 @@ const ADONIS_STATUS_MAP: Record<string, { label: string; tone: ActivityTone }> =
   failed: { label: "Failed", tone: "danger" },
 };
 
-const WORKFLOW_TRIGGER_LABELS: Record<string, string> = {
-  "lead.created": "new lead arrived",
-  "lead.stage_changed": "lead moved to a new stage",
-  "lead.replied": "lead replied",
-  "lead.call_booked": "call was booked",
-  "lead.tagged": "lead tag changed",
-  "appointment.booked": "appointment was booked",
-  "appointment.completed": "appointment was completed",
-  "appointment.no_show": "appointment was marked no-show",
-  "appointment.cancelled": "appointment was cancelled",
-  "client.created": "new client was created",
-  "client.birthday": "client birthday",
-  "client.checkin_submitted": "client submitted a check-in",
-  "client.qa_submitted": "client completed Q&A form",
-  "client.plan_assigned": "plan was assigned",
-  "checkout.abandoned": "checkout was abandoned",
-  "payment.received": "payment was received",
-  "payment.failed": "payment failed",
-  "membership.started": "membership started",
-  "membership.cancelled": "membership cancelled",
-  "class.booked": "class was booked",
-  "class.cancelled": "class booking was cancelled",
-  "class.no_show": "class marked no-show",
-  "voucher.purchased": "gift voucher was purchased",
-  "form.submitted": "form was submitted",
-  "webhook.received": "inbound webhook received",
-  manual: "manual enrolment",
-};
-
 const WORKFLOW_STATUS_MAP: Record<string, { label: string; tone: ActivityTone }> = {
   active: { label: "Running", tone: "info" },
   waiting: { label: "Waiting", tone: "info" },
@@ -132,10 +104,7 @@ const WORKFLOW_STATUS_MAP: Record<string, { label: string; tone: ActivityTone }>
 };
 
 function mapStageActor(raw: string | null | undefined): ActivityActor {
-  if (raw === "agent" || raw === "ai") return "ai";
-  if (raw === "user" || raw === "staff") return "staff";
-  if (raw === "automation") return "automation";
-  return "system";
+  return normalizeActivityActor(raw);
 }
 
 function inferPipelineReasonAndActor(
@@ -398,45 +367,7 @@ export function listActivityFeed(opts?: {
     /* ignore */
   }
 
-  const leadInfoById = new Map<number, { name: string; clientId: number | null }>();
-  try {
-    for (const l of db
-      .select({
-        id: schema.leads.id,
-        firstName: schema.leads.firstName,
-        lastName: schema.leads.lastName,
-        email: schema.leads.email,
-        phone: schema.leads.phone,
-        clientId: schema.leads.clientId,
-      })
-      .from(schema.leads)
-      .all()) {
-      const name = [l.firstName, l.lastName].filter(Boolean).join(" ").trim() || l.email || l.phone || `Lead #${l.id}`;
-      leadInfoById.set(l.id, { name, clientId: l.clientId ?? null });
-    }
-  } catch {
-    /* ignore */
-  }
-
-  const clientNameById = new Map<number, string>();
-  try {
-    for (const c of db
-      .select({
-        id: schema.clients.id,
-        firstName: schema.clients.firstName,
-        lastName: schema.clients.lastName,
-        email: schema.clients.email,
-      })
-      .from(schema.clients)
-      .all()) {
-      const name = [c.firstName, c.lastName].filter(Boolean).join(" ").trim() || c.email || `Client #${c.id}`;
-      clientNameById.set(c.id, name);
-    }
-  } catch {
-    /* ignore */
-  }
-
-  // Recent stage events for enriching historical activity_log rows with From -> To + actor
+  // Recent stage events for enriching pre-refactor activity_log rows with From -> To + actor
   const stageEvents = db
     .select()
     .from(schema.leadStageEvents)
@@ -453,9 +384,7 @@ export function listActivityFeed(opts?: {
   }
   const pairedStageEventIds = new Set<number>();
 
-  const entries: ActivityLogEntry[] = [];
-
-  // 1. activity_log (pipeline moves, lead scoring, messages, bookings, sales, etc.)
+  // 1. Fetch activity_log + workflow_runs up front so person lookup is targeted (zero full-table scans)
   const actRows = db
     .select()
     .from(schema.activityLog)
@@ -463,11 +392,43 @@ export function listActivityFeed(opts?: {
     .limit(1200)
     .all();
 
-  for (const row of actRows) {
-    const at = row.createdAt.getTime();
+  let wfRunsList: Array<typeof schema.workflowRuns.$inferSelect> = [];
+  try {
+    wfRunsList = db
+      .select()
+      .from(schema.workflowRuns)
+      .orderBy(desc(schema.workflowRuns.startedAt), desc(schema.workflowRuns.id))
+      .limit(200)
+      .all();
+  } catch {
+    wfRunsList = [];
+  }
+
+  const refLeadIds = new Set<number>();
+  const refClientIds = new Set<number>();
+  for (const ev of stageEvents) refLeadIds.add(ev.leadId);
+  for (const r of wfRunsList) {
+    if (r.leadId != null) refLeadIds.add(r.leadId);
+    if (r.clientId != null) refClientIds.add(r.clientId);
+  }
+  const parsedActMeta = actRows.map((row) => {
     const meta = safeJson<Record<string, unknown>>(row.meta, {});
-    const leadId = typeof meta.leadId === "number" ? meta.leadId : null;
-    const clientId = typeof meta.clientId === "number" ? meta.clientId : null;
+    const leadId = row.leadId ?? (typeof meta.leadId === "number" ? meta.leadId : null);
+    const clientId = row.clientId ?? (typeof meta.clientId === "number" ? meta.clientId : null);
+    if (leadId != null) refLeadIds.add(leadId);
+    if (clientId != null) refClientIds.add(clientId);
+    return { row, meta, leadId, clientId };
+  });
+
+  const { leadInfoById, clientNameById } = resolveActivityPeople({
+    leadIds: refLeadIds,
+    clientIds: refClientIds,
+  });
+
+  const entries: ActivityLogEntry[] = [];
+
+  for (const { row, meta, leadId, clientId } of parsedActMeta) {
+    const at = row.createdAt.getTime();
 
     let personName: string | null = null;
     let personHref: string | null = null;
@@ -507,7 +468,7 @@ export function listActivityFeed(opts?: {
       const { actor, reasoning } = inferPipelineReasonAndActor(
         row.message,
         meta,
-        matchedEv?.actor ?? null,
+        row.actor ?? matchedEv?.actor ?? null,
       );
 
       entries.push({
@@ -679,12 +640,7 @@ export function listActivityFeed(opts?: {
       .all()) {
       wfById.set(w.id, { name: w.name, slug: w.slug ?? null });
     }
-    const runs = db
-      .select()
-      .from(schema.workflowRuns)
-      .orderBy(desc(schema.workflowRuns.startedAt), desc(schema.workflowRuns.id))
-      .limit(200)
-      .all();
+    const runs = wfRunsList;
 
     // Grab the latest step log per run so stopped/failed runs explain the exact step (e.g. filter name)
     const lastStepByRun = new Map<number, { stepType: string; stepLabel: string | null; summary: string | null }>();
@@ -721,9 +677,7 @@ export function listActivityFeed(opts?: {
       const personHref =
         r.leadId != null ? `/leads/${r.leadId}` : r.clientId != null ? `/clients/${r.clientId}` : null;
       const lastStep = lastStepByRun.get(r.id);
-      const humanTrigger = r.triggerEvent
-        ? (WORKFLOW_TRIGGER_LABELS[r.triggerEvent] ?? r.triggerEvent.replace(/[._]/g, " "))
-        : null;
+      const humanTrigger = workflowTriggerLabel(r.triggerEvent);
       let humanStop = r.stopReason ?? null;
       if (
         humanStop === "Filter condition not met" &&

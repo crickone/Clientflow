@@ -5,7 +5,8 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { leads, type Lead } from "@/lib/db/schema";
 import { boundTenantId } from "@/lib/db/tenant";
-import { parseArrival, pickBetterArrival, type Arrival } from "@/lib/arrival";
+import type { Arrival } from "@/lib/arrival";
+import { mergeArrivalJson, resolveInheritedArrival } from "@/lib/attribution";
 import { marketingCampaignForMetaCampaign } from "@/lib/ads/metaCampaignLinks";
 import { leadFormArrival } from "@/lib/ads/campaignLinkModel";
 import { queueWebsiteLead } from "@/lib/facebook/capi";
@@ -21,6 +22,7 @@ import {
   upsertCorporateOutreachLead,
   upsertImportedLead,
   upsertLead,
+  upsertOnlineBookingLead,
   upsertVoucherSaleLead,
   type ImportPlacement,
   type NormalizedLeadInput,
@@ -32,7 +34,7 @@ import { extractRawPayloadAnswers } from "@/lib/customFields/model";
 import { copyLeadCustomFieldsToClient, saveEntityCustomFieldMap } from "@/lib/customFields/store";
 import { defaultPipelineId, pipelineForCampaign } from "@/lib/pipeline/pipelineRepo";
 import { reopenLostLead } from "@/lib/pipeline/stage";
-import type { StageActor } from "@/lib/pipeline/stageEvents";
+import type { StageActor } from "@/lib/pipeline";
 import { logActivity } from "@/lib/queries";
 import { joinFormCopyToEnquiry, joinFormCopyToSamePerson, joinRecentDmLead, type DmMoveResult } from "./mergeDmLead";
 
@@ -422,13 +424,12 @@ function buyerCardOnBoard(e: Extract<Enquiry, { channel: "online_order" }>): Enq
     .find((l) => l.clientId === clientId || (l.clientId == null && firstNamesCompatible(l.firstName, e.client.firstName)));
   if (!already) return null;
   const note = e.notes ?? "";
-  const betterArrival = e.arrival ? pickBetterArrival(parseArrival(already.arrival), e.arrival) : null;
-  const nextArrival = betterArrival ? JSON.stringify(betterArrival) : null;
+  const nextArrival = mergeArrivalJson(already.arrival, e.arrival);
   db.update(leads)
     .set({
       clientId,
       notes: already.notes ? `${already.notes}\n${note}` : note,
-      ...(nextArrival && nextArrival !== already.arrival ? { arrival: nextArrival } : {}),
+      ...(nextArrival ? { arrival: nextArrival } : {}),
       updatedAt: new Date(),
     })
     .where(eq(leads.id, already.id))
@@ -632,4 +633,71 @@ export function importedEnquiry(row: ImportedEnquiry, run: ImportRun): ImportedE
     run,
   );
   return { lead: res.lead, outcome: res.created ? "created" : res.reopened ? "reopened" : "same_person", filled: res.filled === true };
+}
+
+export interface OnlineBookingEnquiry {
+  bookingId: number;
+  clientId: number;
+  siteId: number;
+  adContext: AdContext;
+  person: EnquiryPerson;
+  therapyInterest?: string | null;
+  campaign?: string | null;
+  notes?: string | null;
+  arrival?: Arrival | null;
+  at?: number;
+}
+
+/**
+ * A public self-booking arrived on `/book`: inherits any 30-day traced arrival
+ * under Same person rules, links/upgrades an existing lead or creates a quiet
+ * booked card when traced (never firing new-lead chase sequences), and queues
+ * the Meta CAPI Lead event when advertising consent was granted.
+ */
+export function onlineBookingArrived(e: OnlineBookingEnquiry): { lead: Lead | null; created: boolean } {
+  const now = e.at ?? Date.now();
+  const firstName = e.person.firstName ?? null;
+  const lastName = e.person.lastName ?? null;
+  const email = e.person.email ?? null;
+  const phone = e.person.phone ?? null;
+
+  const { arrival } = resolveInheritedArrival({
+    own: e.arrival ?? null,
+    firstName,
+    fullName: e.person.fullName ?? null,
+    email,
+    phone,
+    clientId: e.clientId,
+    now,
+  });
+
+  const res = upsertOnlineBookingLead({
+    bookingId: e.bookingId,
+    clientId: e.clientId,
+    firstName,
+    lastName,
+    email,
+    phone,
+    therapyInterest: e.therapyInterest ?? null,
+    campaign: e.campaign ?? arrival?.campaign ?? "Online booking",
+    notes: e.notes ?? null,
+    arrival,
+  });
+
+  if (e.adContext.consent) {
+    const tenantId = boundTenantId();
+    if (tenantId != null) {
+      queueWebsiteLead({
+        tenantId,
+        siteId: e.siteId,
+        leadId: res.lead?.id ?? e.bookingId,
+        person: { email, phone, firstName, lastName },
+        ctx: e.adContext,
+        contentName: e.therapyInterest ? `Online booking: ${e.therapyInterest}` : "Online booking",
+        ...(res.lead == null ? { reenquiryAt: now } : {}),
+      });
+    }
+  }
+
+  return res;
 }

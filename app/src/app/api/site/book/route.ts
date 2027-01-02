@@ -1,19 +1,14 @@
-import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { bookAppointment } from "@/lib/appointments/book";
-import { isUntraced, parseArrival, pickBetterArrival } from "@/lib/arrival";
+import { parseArrival } from "@/lib/arrival";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { resolvePublicSite } from "@/lib/cms/resolveHost";
 import { siteRequestHost } from "@/lib/cms/requestHost";
-import { db } from "@/lib/db";
-import { leads } from "@/lib/db/schema";
 import { runWithTenant } from "@/lib/db/tenant";
-import { adContextFromRequest, queueWebsiteLead } from "@/lib/facebook/capi";
-import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
-import { listStages, resolveStageIdByRole } from "@/lib/pipeline/stageRepo";
-import { stageColumns } from "@/lib/pipeline/stage";
+import { adContextFromRequest } from "@/lib/facebook/capi";
+import { onlineBookingArrived } from "@/lib/leads/intake";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import {
   findActiveTherapy,
@@ -129,69 +124,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: booked.error }, { status: booked.status });
     }
 
-    // Preserve ad/UTM arrival on the booked client's lead so downstream desk
-    // payments, packages, and memberships attribute back to the exact ad.
-    let attributedLeadId: number | null = null;
+    // Preserve ad/UTM arrival (inheriting 30-day traced touches under Same person)
+    // and route card attribution + CAPI through Enquiry intake.
     try {
-      const existingLead = db
-        .select({ id: leads.id, arrival: leads.arrival })
-        .from(leads)
-        .where(eq(leads.clientId, booked.clientId))
-        .orderBy(desc(leads.id))
-        .get();
-      if (existingLead) {
-        attributedLeadId = existingLead.id;
-        if (arrival) {
-          const better = pickBetterArrival(parseArrival(existingLead.arrival), arrival);
-          const nextJson = better ? JSON.stringify(better) : null;
-          if (nextJson && nextJson !== existingLead.arrival) {
-            db.update(leads)
-              .set({ arrival: nextJson, updatedAt: new Date() })
-              .where(eq(leads.id, existingLead.id))
-              .run();
-          }
-        }
-      } else if (arrival && !isUntraced(arrival)) {
-        const pipeId = defaultPipelineId();
-        const bookedStageId = resolveStageIdByRole("booked", pipeId);
-        const bookedStage = bookedStageId != null ? listStages(pipeId).find((s) => s.id === bookedStageId) : undefined;
-        const [inserted] = db
-          .insert(leads)
-          .values({
-            source: "booking",
-            sourceLeadId: `booking:${booked.id}`,
-            campaign: arrival.campaign ?? "Online booking",
-            firstName,
-            lastName: lastName || null,
-            email: email || null,
-            phone: phone || null,
-            therapyInterest: therapy.name,
-            notes: `Booked ${therapy.name} online (${date} ${startTime}).`,
-            arrival: JSON.stringify(arrival),
-            clientId: booked.clientId,
-            pipelineId: pipeId,
-            ...(bookedStageId != null
-              ? stageColumns(bookedStageId, bookedStage)
-              : { status: "booked" as const, pipelineStage: "consultation_booked" as const }),
-            inboxOnly: false,
-            importQuiet: true,
-          })
-          .returning({ id: leads.id })
-          .all();
-        attributedLeadId = inserted?.id ?? null;
-      }
-
-      if (adCtx.consent) {
-        queueWebsiteLead({
-          tenantId: resolved.tenantId,
-          siteId: resolved.site.id,
-          leadId: attributedLeadId ?? booked.id,
-          person: { email: email || null, phone: phone || null, firstName, lastName: lastName || null },
-          ctx: adCtx,
-          contentName: `Online booking: ${therapy.name}`,
-          ...(attributedLeadId == null ? { reenquiryAt: Date.now() } : {}),
-        });
-      }
+      onlineBookingArrived({
+        bookingId: booked.id,
+        clientId: booked.clientId,
+        siteId: resolved.site.id,
+        adContext: adCtx,
+        person: { firstName, lastName: lastName || null, email: email || null, phone: phone || null },
+        therapyInterest: therapy.name,
+        notes: `Booked ${therapy.name} online (${date} ${startTime}).`,
+        arrival,
+      });
     } catch (err) {
       console.error("[site/book] arrival attribution failed:", err);
     }

@@ -2,17 +2,18 @@ import "server-only";
 
 import { createEvent, deleteEvent, updateEvent } from "@/lib/calendar";
 import { runWithTenant } from "@/lib/db/tenant";
+import { callTimeZoneForTenant } from "./ports";
 import { sendCallInviteEmails } from "./inviteEmail";
+import { cleanCallEmails, type VideoCallRecord } from "./model";
 import {
   listDueCallReminders,
   markCallReminderSent,
   updateCallForTenant,
 } from "./store";
-import type { VideoCallRecord } from "./model";
 
-function dublinDateParts(ms: number): { date: string; time: string } {
+function zonedDateParts(ms: number, timeZone: string): { date: string; time: string } {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Dublin",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -36,9 +37,10 @@ export function syncCallToDiary(input: {
 }): number | null {
   const { call, joinUrl, userId } = input;
   if (!call.scheduledFor) return call.calendarEventId;
+  const timeZone = callTimeZoneForTenant(call.tenantId);
   const durationMs = Math.max(15, call.durationMin ?? 30) * 60_000;
-  const start = dublinDateParts(call.scheduledFor);
-  const end = dublinDateParts(call.scheduledFor + durationMs);
+  const start = zonedDateParts(call.scheduledFor, timeZone);
+  const end = zonedDateParts(call.scheduledFor + durationMs, timeZone);
   const descLines = [
     call.description ? call.description : null,
     call.invitedEmails.length > 0 ? `Invited: ${call.invitedEmails.join(", ")}` : null,
@@ -91,13 +93,7 @@ export async function dispatchDueCallReminders(baseUrl: string): Promise<number>
   for (const call of due) {
     // Mark first so a transient retry never double-emails participants.
     markCallReminderSent(call.tenantId, call.code, Date.now());
-    const recipients = Array.from(
-      new Set(
-        [call.hostEmail, ...call.invitedEmails]
-          .map((e) => e.trim().toLowerCase())
-          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
-      ),
-    );
+    const recipients = cleanCallEmails([call.hostEmail, ...call.invitedEmails]);
     if (recipients.length === 0) continue;
 
     try {

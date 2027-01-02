@@ -9,6 +9,7 @@ import { BUDGET_OPEN_MODEL, MODELS } from "@/lib/ai/client";
 import { meteredText } from "@/lib/ai/metered";
 import { transcribeAudio, transcribeConfigured } from "@/lib/ai/voiceTranscribe";
 import {
+  cleanCallEmails,
   formatRoomCodeFromBytes,
   isValidRoomCode,
   parseSummaryJson,
@@ -17,6 +18,7 @@ import {
   type VideoCallRecord,
   type VideoCallStatus,
 } from "./model";
+import { currentCallAdapters } from "./ports";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const CALLS_AUDIO_DIR = path.join(DATA_DIR, "calls");
@@ -123,14 +125,7 @@ function parseJsonStringArray(raw: string | null | undefined): string[] {
 }
 
 function cleanEmailList(emails: string[] | undefined): string[] {
-  if (!emails) return [];
-  return Array.from(
-    new Set(
-      emails
-        .map((e) => String(e || "").trim().toLowerCase())
-        .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
-    ),
-  ).slice(0, 20);
+  return cleanCallEmails(emails, 20);
 }
 
 function toRecord(r: RawCallRow): VideoCallRecord {
@@ -437,11 +432,20 @@ export function deleteCallForTenant(tenantId: number, code: string): boolean {
     .get(code.toLowerCase(), tenantId) as { recording_file: string | null } | undefined;
   if (!row) return false;
   if (row.recording_file) {
-    try {
-      const full = resolveAudioPath(tenantId, row.recording_file);
-      if (full && fs.existsSync(full)) fs.unlinkSync(full);
-    } catch {
-      // best effort cleanup
+    const customDelete = currentCallAdapters().deleteAudio;
+    if (customDelete) {
+      try {
+        customDelete(tenantId, row.recording_file);
+      } catch {
+        // best effort cleanup
+      }
+    } else {
+      try {
+        const full = resolveAudioPath(tenantId, row.recording_file);
+        if (full && fs.existsSync(full)) fs.unlinkSync(full);
+      } catch {
+        // best effort cleanup
+      }
     }
   }
   const info = controlSqlite
@@ -501,37 +505,54 @@ export async function saveAndTranscribeCallRecording(input: {
   const existing = getCallForTenant(input.tenantId, input.code);
   if (!existing) return { ok: false, error: "Call not found." };
 
-  const dir = path.join(CALLS_AUDIO_DIR, String(input.tenantId));
-  fs.mkdirSync(dir, { recursive: true });
+  const adapters = currentCallAdapters();
   const ext = input.mimeType.includes("mp4") ? "m4a" : input.mimeType.includes("ogg") ? "ogg" : "webm";
   const fileName = `${existing.code}.${ext}`;
-  const fullPath = path.join(dir, fileName);
-  fs.writeFileSync(fullPath, input.audioBytes);
+  if (adapters.writeAudio) {
+    adapters.writeAudio(input.tenantId, fileName, input.audioBytes);
+  } else {
+    const dir = path.join(CALLS_AUDIO_DIR, String(input.tenantId));
+    fs.mkdirSync(dir, { recursive: true });
+    const fullPath = path.join(dir, fileName);
+    fs.writeFileSync(fullPath, input.audioBytes);
+  }
 
   let transcript: string | null = existing.transcript;
   let summary: string | null = existing.summary;
   let actionItems: string[] = existing.actionItems;
 
-  if (transcribeConfigured() && input.audioBytes.byteLength >= 1024) {
-    const tr = await transcribeAudio(input.audioBytes, input.mimeType || "audio/webm", fileName);
+  const canTranscribe = Boolean(adapters.transcribe) || transcribeConfigured();
+  if (canTranscribe && input.audioBytes.byteLength >= 1024) {
+    const tr = adapters.transcribe
+      ? await adapters.transcribe(input.audioBytes, input.mimeType || "audio/webm", fileName)
+      : await transcribeAudio(input.audioBytes, input.mimeType || "audio/webm", fileName);
     if (tr.ok && tr.text.trim()) {
       transcript = tr.text.trim();
       try {
-        const ai = await meteredText(
-          { tenantId: input.tenantId, agentKey: "calls" },
-          () => ({
-            model: BUDGET_OPEN_MODEL,
-            fallbackModel: MODELS.haiku,
-            maxTokens: 500,
-            system:
-              "You summarize business video calls concisely in plain UK/Irish English. Return strict JSON: {\"summary\": string (2-4 crisp sentences), \"actionItems\": string[] (up to 6 concrete follow-up bullets, empty array if none)}. No markdown prose outside JSON.",
-            prompt: `Call title: ${existing.title}\nParticipants: ${(input.participants ?? existing.participants).join(", ")}\n\nTranscript:\n${transcript!.slice(0, 18000)}`,
-          }),
-        );
-        const parsed = parseSummaryJson(ai.text);
-        if (parsed.summary) {
-          summary = parsed.summary;
-          actionItems = parsed.actionItems;
+        const nextSummary = adapters.summarize
+          ? await adapters.summarize({
+              tenantId: input.tenantId,
+              title: existing.title,
+              participants: input.participants ?? existing.participants,
+              transcript,
+            })
+          : await (async () => {
+              const ai = await meteredText(
+                { tenantId: input.tenantId, agentKey: "calls" },
+                () => ({
+                  model: BUDGET_OPEN_MODEL,
+                  fallbackModel: MODELS.haiku,
+                  maxTokens: 500,
+                  system:
+                    "You summarize business video calls concisely in plain UK/Irish English. Return strict JSON: {\"summary\": string (2-4 crisp sentences), \"actionItems\": string[] (up to 6 concrete follow-up bullets, empty array if none)}. No markdown prose outside JSON.",
+                  prompt: `Call title: ${existing.title}\nParticipants: ${(input.participants ?? existing.participants).join(", ")}\n\nTranscript:\n${transcript!.slice(0, 18000)}`,
+                }),
+              );
+              return parseSummaryJson(ai.text);
+            })();
+        if (nextSummary?.summary) {
+          summary = nextSummary.summary;
+          actionItems = nextSummary.actionItems;
         }
       } catch (err) {
         console.warn("[calls] summary generation skipped:", err);
@@ -539,7 +560,7 @@ export async function saveAndTranscribeCallRecording(input: {
     }
   }
 
-  const now = Date.now();
+  const now = adapters.now ? adapters.now() : Date.now();
   const nextParticipants = Array.from(new Set([...(existing.participants ?? []), ...(input.participants ?? [])]));
   const nextDuration =
     input.durationSec && input.durationSec > 0

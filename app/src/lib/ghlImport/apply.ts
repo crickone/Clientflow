@@ -5,13 +5,10 @@ import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getTenantDbById } from "@/lib/db/tenant";
 import { ensureLeadContact } from "@/lib/leadFlows/consent";
-import { placeImportedRun } from "@/lib/leadFlows/importedRuns";
-import { stopFlows } from "@/lib/leadFlows/runs";
+import { placeImportedRun, stopAutomations } from "@/lib/workflows";
 import { suppress } from "@/lib/marketing/suppress";
-import { defaultPipelineId } from "@/lib/pipeline/pipelineRepo";
-import { OUT_OF_BAND, ROLE_TO_LEGACY_KEY, type StageRecord } from "@/lib/pipeline/roles";
-import { listStages } from "@/lib/pipeline/stageRepo";
-import { notifyCrmStage } from "@/lib/pipeline/crmStage";
+import { defaultPipelineId, listStages, pipelineWith, type PipelineDb } from "@/lib/pipeline";
+import { OUT_OF_BAND, type StageRecord } from "@/lib/pipeline/roles";
 import { fillClientBlanks, findSameClient, insertClient } from "@/lib/people/clients";
 import { logActivity } from "@/lib/queries";
 import { cancelForLead } from "@/lib/voice/queue";
@@ -106,18 +103,19 @@ function fillLead(leadId: number, p: ImportPerson, assignee: number | null, clie
   if (Object.keys(set).length) db.update(schema.leads).set(set).where(eq(schema.leads.id, leadId)).run();
 }
 
-function placeLead(p: ImportPerson, a: Extract<LeadAction, { mode: "place" }>, stage: StageRecord, clientId: number | null, pipelineId: number, now: number): number {
-  const legacy = stage.role ? (ROLE_TO_LEGACY_KEY[stage.role] as typeof schema.leads.$inferInsert.pipelineStage) : undefined;
+function placeLead(
+  p: ImportPerson,
+  a: Extract<LeadAction, { mode: "place" }>,
+  stage: StageRecord,
+  clientId: number | null,
+  pipelineId: number,
+  ctx: { tenantId: number; now: number },
+  deferEffects: Array<() => void>,
+): number {
   let leadId: number;
-  let fromStageId: number | null = null;
   if (a.existingId != null) {
     leadId = a.existingId;
-    fromStageId = db.select({ stageId: schema.leads.stageId }).from(schema.leads).where(eq(schema.leads.id, leadId)).get()?.stageId ?? null;
     fillLead(leadId, p, a.assigneeUserId, clientId);
-    db.update(schema.leads)
-      .set({ stageId: stage.id, ...(legacy ? { pipelineStage: legacy } : {}), ...(a.lost ? { status: "lost" as const } : {}) })
-      .where(eq(schema.leads.id, leadId))
-      .run();
   } else {
     leadId = db
       .insert(schema.leads)
@@ -132,24 +130,32 @@ function placeLead(p: ImportPerson, a: Extract<LeadAction, { mode: "place" }>, s
         notes: p.notes,
         assignedUserId: a.assigneeUserId,
         pipelineId,
-        stageId: stage.id,
-        ...(legacy ? { pipelineStage: legacy } : {}),
         status: a.lost ? "lost" : "new",
         clientId,
-        createdAt: new Date(p.createdAt ?? now),
-        updatedAt: new Date(now),
+        createdAt: new Date(p.createdAt ?? ctx.now),
+        updatedAt: new Date(ctx.now),
       })
       .returning({ id: schema.leads.id })
       .get().id;
   }
-  if (fromStageId !== stage.id) {
-    db.insert(schema.leadStageEvents).values({ leadId, pipelineId, fromStageId, toStageId: stage.id, actor: "system", at: new Date(a.enteredAt) }).run();
-    // An existing lead-ads lead moved by the import: Meta's conversion-lead
-    // stage, dated when it was reached (not sent past 7 days).
-    notifyCrmStage(leadId, stage, a.enteredAt);
-  }
+
+  pipelineWith({
+    db: db as unknown as PipelineDb,
+    tenantId: ctx.tenantId,
+    clock: () => ctx.now,
+    deferEffects,
+  }).placeLead(leadId, stage.id, {
+    pipelineId,
+    actor: "system",
+    at: a.enteredAt,
+    automations: "none",
+    logActivity: false,
+    touchUpdatedAt: false,
+    ...(a.existingId != null && a.lost ? { patch: { status: "lost" as const } } : {}),
+  });
+
   if (a.consent) {
-    db.update(schema.leads).set({ marketingConsentAt: now, marketingConsentSource: GHL_CONSENT_SOURCE }).where(eq(schema.leads.id, leadId)).run();
+    db.update(schema.leads).set({ marketingConsentAt: ctx.now, marketingConsentSource: GHL_CONSENT_SOURCE }).where(eq(schema.leads.id, leadId)).run();
     if (p.email) ensureLeadContact(db, { email: p.email, firstName: p.firstName, lastName: p.lastName, phone: p.phone });
   }
   return leadId;
@@ -158,7 +164,7 @@ function placeLead(p: ImportPerson, a: Extract<LeadAction, { mode: "place" }>, s
 function markDoNotContact(tenantId: number, p: ImportPerson, leadId: number | null, clientId: number | null, now: number): void {
   if (leadId != null) {
     db.update(schema.leads).set({ doNotContact: true, doNotCall: true, marketingConsentAt: null, marketingConsentSource: null }).where(eq(schema.leads.id, leadId)).run();
-    stopFlows(leadId, "do not contact (GoHighLevel)", "all");
+    stopAutomations({ kind: "contact", leadId, scope: "all" }, "do not contact (GoHighLevel)");
     cancelForLead(getTenantDbById(tenantId), leadId, "Do not contact (GoHighLevel)");
   }
   if (clientId != null) {
@@ -181,7 +187,14 @@ function addContact(p: ImportPerson, now: number): number | null {
     .get().id;
 }
 
-function applyPerson(plan: PersonPlan, ctx: { tenantId: number; now: number }, pipelineId: number, stages: Map<number, StageRecord>, holdingId: number | null): Delta {
+function applyPerson(
+  plan: PersonPlan,
+  ctx: { tenantId: number; now: number },
+  pipelineId: number,
+  stages: Map<number, StageRecord>,
+  holdingId: number | null,
+  deferEffects: Array<() => void>,
+): Delta {
   const p = plan.person;
   const d: Delta = {};
   const inserted = db
@@ -227,7 +240,7 @@ function applyPerson(plan: PersonPlan, ctx: { tenantId: number; now: number }, p
   } else if (plan.lead?.mode === "place") {
     const stage = stages.get(plan.lead.columnId ?? holdingId ?? -1);
     if (!stage) throw new Error("Its column is not on the board.");
-    leadId = placeLead(p, plan.lead, stage, clientId, pipelineId, ctx.now);
+    leadId = placeLead(p, plan.lead, stage, clientId, pipelineId, ctx, deferEffects);
     if (plan.lead.existingId != null) d.leadsUpdated = 1;
     else d.leadsCreated = 1;
   }
@@ -292,7 +305,15 @@ export function applyPlan(plan: ImportPlan, ctx: { tenantId: number; now: number
       continue;
     }
     try {
-      const d = db.transaction(() => applyPerson(p, ctx, pipelineId, stages, holdingId));
+      const deferEffects: Array<() => void> = [];
+      const d = db.transaction(() => applyPerson(p, ctx, pipelineId, stages, holdingId, deferEffects));
+      for (const fx of deferEffects) {
+        try {
+          fx();
+        } catch (err) {
+          console.error("[ghlImport] post-commit effect failed:", err);
+        }
+      }
       for (const [k, v] of Object.entries(d) as [keyof Delta, number][]) r[k] += v;
     } catch (err) {
       r.failed++;

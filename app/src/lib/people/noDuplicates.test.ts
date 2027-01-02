@@ -327,7 +327,7 @@ const YEAR = 365 * 24 * 60 * 60 * 1000;
       ok(checkoutRuns().length === 1 && tdb.select().from(schema.leads).where(sql`lower(${schema.leads.email}) = 'orla@example.test'`).all().length === 1, "her card gets the checkout follow-up, no second card");
       await fulfil.recoverAbandonedCheckout(s.tid, { id: "cs_nodup_abandon_1", customer_details: { email: "orla@example.test", name: "Orla Testperson" } } as never);
       ok(checkoutRuns().length === 1 && activity(orla.lead.id, "offer_checkout_abandoned").length === 1, "a repeat of the same order's webhook changes nothing");
-      (requireLocal("../automations/nurture") as typeof import("../automations/nurture")).cancelSequences(orla.lead.id, ["checkout_abandoned"]);
+      (requireLocal("../workflows") as typeof import("../workflows")).stopAutomations({ kind: "contact", leadId: orla.lead.id, scope: "checkout_only" }, "stopped");
       await abandon("cs_nodup_abandon_2");
       ok(checkoutRuns().length === 2, "a second unfinished order (found by its checkout id) is followed up too");
 

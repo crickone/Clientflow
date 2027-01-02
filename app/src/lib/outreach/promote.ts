@@ -8,7 +8,7 @@ import {
   getPipeline,
   listPipelines,
 } from "@/lib/pipeline/pipelineRepo";
-import type { StageActor } from "@/lib/pipeline/stageEvents";
+import type { StageActor } from "@/lib/pipeline";
 import {
   cancelPendingProspectMessages,
   getOutreachCampaign,

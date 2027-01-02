@@ -62,6 +62,18 @@ export interface IceServerConfig {
 }
 
 export const ROOM_CODE_RE = /^[a-z0-9]{3,4}-[a-z0-9]{4}-[a-z0-9]{3,4}$/;
+export const CALL_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function cleanCallEmails(emails: readonly string[] | undefined, max = 20): string[] {
+  if (!emails) return [];
+  return Array.from(
+    new Set(
+      emails
+        .map((e) => String(e || "").trim().toLowerCase())
+        .filter((e) => CALL_EMAIL_RE.test(e)),
+    ),
+  ).slice(0, max);
+}
 
 export function isValidRoomCode(code: string | null | undefined): boolean {
   if (!code) return false;

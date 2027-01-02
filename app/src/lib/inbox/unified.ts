@@ -245,6 +245,7 @@ function emailItems(index: ReturnType<typeof contactIndex>, maxThreads: number):
           fromEmail: lastIn.fromEmail,
           hasUnsubscribe: lastIn.hasUnsubscribe,
           subject: lastIn.subject,
+          snippet: lastIn.snippet,
           isReply: hasOut,
         })
       : "people";
@@ -297,6 +298,7 @@ export function countUnreadEmailThreads(): number {
       fromEmail: emailMessages.fromEmail,
       fromName: emailMessages.fromName,
       subject: emailMessages.subject,
+      snippet: emailMessages.snippet,
       internalDate: emailMessages.internalDate,
       hasUnsubscribe: hasUnsubSql,
     })
@@ -307,11 +309,20 @@ export function countUnreadEmailThreads(): number {
   if (unreadRows.length === 0) return 0;
 
   // Standalone messages (no thread id) are their own 1-message thread;
-  // threaded messages look up their latest inbound via idx_email_messages_thread.
+  // threaded messages look up their latest inbound AND whether we ever wrote
+  // outbound on the thread (`hasOut`) so reply-rescue matches `emailItems`.
   const latestByThread = new Map<
     string,
-    { fromEmail: string | null; fromName: string | null; subject: string | null; hasUnsubscribe: number; at: number }
+    {
+      fromEmail: string | null;
+      fromName: string | null;
+      subject: string | null;
+      snippet: string | null;
+      hasUnsubscribe: number;
+      at: number;
+    }
   >();
+  const threadsWithOut = new Set<string>();
   const threadIds = new Set<string>();
 
   for (const r of unreadRows) {
@@ -320,6 +331,7 @@ export function countUnreadEmailThreads(): number {
         fromEmail: r.fromEmail,
         fromName: r.fromName,
         subject: r.subject,
+        snippet: r.snippet,
         hasUnsubscribe: Number(r.hasUnsubscribe),
         at: r.internalDate?.getTime() ?? 0,
       });
@@ -336,17 +348,23 @@ export function countUnreadEmailThreads(): number {
       const threadMsgs = db
         .select({
           threadId: emailMessages.gmailThreadId,
+          direction: emailMessages.direction,
           fromEmail: emailMessages.fromEmail,
           fromName: emailMessages.fromName,
           subject: emailMessages.subject,
+          snippet: emailMessages.snippet,
           internalDate: emailMessages.internalDate,
           hasUnsubscribe: hasUnsubSql,
         })
         .from(emailMessages)
-        .where(and(eq(emailMessages.direction, "in"), inArray(emailMessages.gmailThreadId, slice)))
+        .where(inArray(emailMessages.gmailThreadId, slice))
         .all();
       for (const m of threadMsgs) {
         if (!m.threadId) continue;
+        if (m.direction === "out") {
+          threadsWithOut.add(m.threadId);
+          continue;
+        }
         const at = m.internalDate?.getTime() ?? 0;
         const cur = latestByThread.get(m.threadId);
         if (!cur || at > cur.at) {
@@ -354,6 +372,7 @@ export function countUnreadEmailThreads(): number {
             fromEmail: m.fromEmail,
             fromName: m.fromName,
             subject: m.subject,
+            snippet: m.snippet,
             hasUnsubscribe: Number(m.hasUnsubscribe),
             at,
           });
@@ -363,8 +382,12 @@ export function countUnreadEmailThreads(): number {
   }
 
   let count = 0;
-  for (const r of latestByThread.values()) {
-    if (inUnreadView({ unread: true, bucket: inboundEmailBucket(r) })) count++;
+  for (const [key, r] of latestByThread) {
+    const bucket = inboundEmailBucket({
+      ...r,
+      isReply: threadsWithOut.has(key),
+    });
+    if (inUnreadView({ unread: true, bucket })) count++;
   }
   return count;
 }

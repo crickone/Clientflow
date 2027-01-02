@@ -33,7 +33,7 @@ const requireLocal = createRequire(import.meta.url);
   const schema = requireLocal("../db/schema") as typeof import("../db/schema");
   const { eq } = requireLocal("drizzle-orm") as typeof import("drizzle-orm");
   const { setKillSwitch } = requireLocal("../platform/killSwitch") as typeof import("../platform/killSwitch");
-  const nurture = requireLocal("./nurture") as typeof import("./nurture");
+  const { tickAutomations } = requireLocal("../workflows") as typeof import("../workflows");
 
   // Count every outbound call; never reach a real provider.
   let outbound = 0;
@@ -76,7 +76,7 @@ const requireLocal = createRequire(import.meta.url);
 
     // ── stopped: the email row is held, untouched ──
     assert.ok(setKillSwitch("email", true, "test stop", "test").ok);
-    await nurture.dispatchDueAutomationQueue(tid, later);
+    await tickAutomations(tid, { now: later });
     const held = row(emailId);
     assert.equal(held.status, "queued", "a held email stays queued");
     assert.equal(held.error, null, "a held email carries no error");
@@ -92,7 +92,7 @@ const requireLocal = createRequire(import.meta.url);
 
     // ── started again: the held email goes on the next tick ──
     assert.ok(setKillSwitch("email", false, "", "test").ok);
-    await nurture.dispatchDueAutomationQueue(tid, later);
+    await tickAutomations(tid, { now: later });
     const released = row(emailId);
     assert.notEqual(released.status, "queued", "once email is running again the held row is attempted");
     assert.ok(released.sentAt, "...and stamped");

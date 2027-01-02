@@ -4,8 +4,8 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { leads } from "@/lib/db/schema";
-import { firstNamesCompatible } from "@/lib/people/samePersonModel";
-import { normalizePhone } from "@/lib/whatsapp/phone";
+import { phoneSuffixLikeSql } from "@/lib/attribution";
+import { emailKey, firstNamesCompatible, personPhoneKey } from "@/lib/people/samePersonModel";
 import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 
 /**
@@ -26,16 +26,12 @@ export function linkMatchingLeadsToClient(client: {
   phone?: string | null;
 }): number[] {
   try {
-    const email = (client.email ?? "").trim().toLowerCase() || null;
-    const phoneDigits = client.phone && client.phone !== "—" ? normalizePhone(client.phone) : "";
-    const phoneSuffix = phoneDigits.length >= 7 ? phoneDigits.slice(-9) : "";
+    const email = emailKey(client.email);
+    const phoneKey = personPhoneKey(client.phone);
     const matchers = [];
     if (email) matchers.push(sql`lower(trim(${leads.email})) = ${email}`);
-    if (phoneSuffix) {
-      matchers.push(
-        sql`replace(replace(replace(replace(replace(coalesce(${leads.phone}, ''), '+', ''), ' ', ''), '-', ''), '(', ''), ')', '') like ${`%${phoneSuffix}`}`,
-      );
-    }
+    const phoneSql = phoneSuffixLikeSql(leads.phone, client.phone);
+    if (phoneSql) matchers.push(phoneSql);
     if (matchers.length === 0) return [];
 
     const candidates = db
@@ -51,8 +47,8 @@ export function linkMatchingLeadsToClient(client: {
 
     const linkedIds: number[] = [];
     for (const lead of candidates) {
-      const emailMatch = Boolean(email && (lead.email ?? "").trim().toLowerCase() === email);
-      const phoneMatch = Boolean(phoneDigits && normalizePhone(lead.phone ?? "") === phoneDigits);
+      const emailMatch = Boolean(email && emailKey(lead.email) === email);
+      const phoneMatch = Boolean(phoneKey && personPhoneKey(lead.phone) === phoneKey);
       if (!emailMatch && !phoneMatch) continue;
       if (!firstNamesCompatible(lead.firstName, client.firstName)) continue;
 

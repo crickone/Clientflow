@@ -9,16 +9,16 @@ import {
   clientPackages,
   clients,
   giftVouchers,
-  leads,
   offerOrders,
   payments,
   settings,
   voucherOrders,
 } from "@/lib/db/schema";
-import { parseArrival, type Arrival } from "@/lib/arrival";
+import { parseArrival } from "@/lib/arrival";
+import { buildMetaAttributionIndex } from "@/lib/attribution";
 import { isRevenueMethod } from "@/lib/dashboard/metrics/finance";
-import { normalizePhone } from "@/lib/whatsapp/phone";
-import { and, eq, gte, isNotNull, isNull, like, lt, lte, ne, sql } from "drizzle-orm";
+import { splitFullName } from "@/lib/humanName";
+import { and, eq, gte, isNotNull, isNull, like, lt, ne, sql } from "drizzle-orm";
 import {
   costPer,
   numbersOf,
@@ -44,7 +44,6 @@ import {
   type MetaAdCreativeMeta,
   type MetaCampaignIndex,
 } from "./attributionModel";
-import { leadFormArrival } from "./campaignLinkModel";
 
 /**
  * Every campaign on the business's chosen ad account(s), with Meta's numbers
@@ -438,37 +437,18 @@ export interface OwnResultsBundle {
   unassignedMeta: { sales: number; revenue: number };
 }
 
-interface PersonAttrEntry {
-  campaignId: string | null;
-  isUnassignedMeta: boolean;
-  at: number;
-}
-
-function arrivalForLeadRow(row: { arrival: string | null; source: string; rawPayload: string | null; createdAt: Date }): Arrival | null {
-  const direct = parseArrival(row.arrival);
-  if (direct) return direct;
-  if (row.source === "facebook" && row.rawPayload) {
-    try {
-      const parsed = JSON.parse(row.rawPayload) as { campaign_id?: unknown; adset_id?: unknown; ad_id?: unknown };
-      return leadFormArrival(parsed, row.createdAt.getTime());
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
 /**
  * Full real-money attribution for the period across EVERY revenue type in Adonis:
- *  1. Online offers (`offer_orders`, net of refunds)
- *  2. Online gift vouchers (`voucher_orders`, paid)
+ *  1. Online offers (`offer_orders`, net of refunds, dated `coalesce(paid_at, created_at)`)
+ *  2. Online gift vouchers (`voucher_orders`, paid and not cancelled, dated `coalesce(paid_at, created_at)`)
  *  3. Desk treatments/appointments, clinic packages, and Stripe/GoCardless
  *     membership renewals (`payments`, excluding `offer_orders` mirrors & redemptions)
  *  4. Desk gift vouchers (`gift_vouchers`, source = 'staff', not cancelled)
  *  5. Gym session packs (`client_packages`, not cancelled)
  *
  * Zero double-counting: offer mirror payments and voucher/package redemptions
- * are strictly excluded from the `payments` pass.
+ * are strictly excluded from the `payments` pass, and person-to-ad matching
+ * enforces Same person rules via `buildMetaAttributionIndex`.
  */
 export function ownResultsDetailed(
   tenantId: number,
@@ -494,88 +474,22 @@ export function ownResultsDetailed(
   try {
     const tdb = getTenantDbById(tenantId);
 
-    // ── 1. Person-level Meta lead index (all time up to bounds.to) ─────────
-    const byClientId = new Map<number, PersonAttrEntry[]>();
-    const byEmail = new Map<string, PersonAttrEntry[]>();
-    const byPhone = new Map<string, PersonAttrEntry[]>();
-    const pushEntry = <K>(map: Map<K, PersonAttrEntry[]>, key: K, entry: PersonAttrEntry) => {
-      const arr = map.get(key) ?? [];
-      arr.push(entry);
-      map.set(key, arr);
-    };
-
-    const allLeads = tdb
-      .select({
-        clientId: leads.clientId,
-        email: leads.email,
-        phone: leads.phone,
-        source: leads.source,
-        arrival: leads.arrival,
-        rawPayload: leads.rawPayload,
-        inboxOnly: leads.inboxOnly,
-        createdAt: leads.createdAt,
-      })
-      .from(leads)
-      .where(lte(leads.createdAt, new Date(bounds.to + 5 * 60_000)))
-      .all();
-
-    for (const l of allLeads) {
-      const arr = arrivalForLeadRow(l);
-      const match = resolveMetaCampaignForArrival(arr, index);
-      const createdAtMs = l.createdAt.getTime();
-      if (!l.inboxOnly && createdAtMs >= bounds.from && createdAtMs < bounds.to && match.campaignId) {
-        bump(match.campaignId).leads++;
-      }
-      if (!match.campaignId && !match.isUnassignedMeta) continue;
-      const entry: PersonAttrEntry = { campaignId: match.campaignId, isUnassignedMeta: match.isUnassignedMeta, at: createdAtMs };
-      if (l.clientId != null) pushEntry(byClientId, l.clientId, entry);
-      const em = (l.email ?? "").trim().toLowerCase();
-      if (em) pushEntry(byEmail, em, entry);
-      const ph = l.phone ? normalizePhone(l.phone) : "";
-      if (ph.length >= 7) pushEntry(byPhone, ph, entry);
+    // 1. Person-level Meta lead index (enforcing Same person rules)
+    const personIndex = buildMetaAttributionIndex(tdb, bounds, index);
+    for (const [campaignId, leadCount] of personIndex.leadsByCampaign) {
+      bump(campaignId).leads += leadCount;
     }
-
-    const pickLatest = (list: PersonAttrEntry[] | undefined, saleAtMs: number): PersonAttrEntry | null => {
-      if (!list || list.length === 0) return null;
-      const limit = saleAtMs + 5 * 60_000;
-      let best: PersonAttrEntry | null = null;
-      for (const e of list) {
-        if (e.at > limit) continue;
-        if (
-          !best ||
-          (Boolean(e.campaignId) && !best.campaignId) ||
-          (Boolean(e.campaignId) === Boolean(best.campaignId) && e.at > best.at)
-        ) {
-          best = e;
-        }
-      }
-      return best;
-    };
-
-    const resolvePerson = (
-      clientId: number | null | undefined,
-      email: string | null | undefined,
-      phone: string | null | undefined,
-      saleAtMs: number,
-    ): { campaignId: string | null; isUnassignedMeta: boolean } => {
-      const fromClient = clientId != null ? pickLatest(byClientId.get(clientId), saleAtMs) : null;
-      if (fromClient?.campaignId) return fromClient;
-      const em = (email ?? "").trim().toLowerCase();
-      const fromEmail = em ? pickLatest(byEmail.get(em), saleAtMs) : null;
-      if (fromEmail?.campaignId) return fromEmail;
-      const ph = phone ? normalizePhone(phone) : "";
-      const fromPhone = ph.length >= 7 ? pickLatest(byPhone.get(ph), saleAtMs) : null;
-      if (fromPhone?.campaignId) return fromPhone;
-      return fromClient ?? fromEmail ?? fromPhone ?? { campaignId: null, isUnassignedMeta: false };
-    };
 
     // Build quick client lookup for payments / desk vouchers / gym packages.
-    const clientContactById = new Map<number, { email: string | null; phone: string | null }>();
-    for (const c of tdb.select({ id: clients.id, email: clients.email, phone: clients.phone }).from(clients).all()) {
-      clientContactById.set(c.id, { email: c.email, phone: c.phone });
+    const clientContactById = new Map<number, { firstName: string; email: string | null; phone: string | null }>();
+    for (const c of tdb
+      .select({ id: clients.id, firstName: clients.firstName, email: clients.email, phone: clients.phone })
+      .from(clients)
+      .all()) {
+      clientContactById.set(c.id, { firstName: c.firstName, email: c.email, phone: c.phone });
     }
 
-    // ── 2. Paid online offers (net of refunds) + collect mirror paymentIds ─
+    // 2. Paid online offers (net of refunds) + collect mirror paymentIds
     const offerPaymentIds = new Set<number>();
     for (const row of tdb
       .select({ paymentId: offerOrders.paymentId })
@@ -585,51 +499,77 @@ export function ownResultsDetailed(
       if (row.paymentId != null) offerPaymentIds.add(row.paymentId);
     }
 
+    const offerPaidAt = sql<number>`coalesce(${offerOrders.paidAt}, ${offerOrders.createdAt})`;
     const orders = tdb
       .select({
         arrival: offerOrders.arrival,
         clientId: offerOrders.clientId,
+        name: offerOrders.name,
         email: offerOrders.email,
         phone: offerOrders.phone,
-        paidAt: offerOrders.paidAt,
-        createdAt: offerOrders.createdAt,
+        at: offerPaidAt,
         amountCents: sql<number>`${offerOrders.amountCents} - ${offerOrders.refundedCents}`,
       })
       .from(offerOrders)
-      .where(and(eq(offerOrders.status, "paid"), gte(offerOrders.paidAt, bounds.from), lt(offerOrders.paidAt, bounds.to)))
+      .where(and(eq(offerOrders.status, "paid"), gte(offerPaidAt, bounds.from), lt(offerPaidAt, bounds.to)))
       .all();
     for (const o of orders) {
       const direct = resolveMetaCampaignForArrival(parseArrival(o.arrival), index);
+      const contact = o.clientId != null ? clientContactById.get(o.clientId) : undefined;
+      const buyerFirst = splitFullName(o.name).firstName || contact?.firstName || null;
       const match =
         direct.campaignId || direct.isUnassignedMeta
           ? direct
-          : resolvePerson(o.clientId, o.email, o.phone, o.paidAt ?? o.createdAt);
+          : personIndex.resolvePerson({
+              clientId: o.clientId,
+              email: o.email,
+              phone: o.phone,
+              firstName: buyerFirst,
+              saleAtMs: Number(o.at),
+            });
       creditSale(match, Math.max(0, o.amountCents / 100));
     }
 
-    // ── 3. Paid online gift vouchers ───────────────────────────────────────
+    // 3. Paid online gift vouchers (matching Money received: coalesce paid_at/created_at and exclude cancelled)
+    const voucherPaidAt = sql<number>`coalesce(${voucherOrders.paidAt}, ${voucherOrders.createdAt})`;
     const vOrders = tdb
       .select({
         arrival: voucherOrders.arrival,
+        buyerName: voucherOrders.buyerName,
         buyerEmail: voucherOrders.buyerEmail,
         buyerPhone: voucherOrders.buyerPhone,
         valueCents: voucherOrders.valueCents,
-        paidAt: voucherOrders.paidAt,
-        createdAt: voucherOrders.createdAt,
+        at: voucherPaidAt,
+        purchaserClientId: giftVouchers.purchaserClientId,
       })
       .from(voucherOrders)
-      .where(and(eq(voucherOrders.status, "paid"), gte(voucherOrders.paidAt, bounds.from), lt(voucherOrders.paidAt, bounds.to)))
+      .leftJoin(giftVouchers, eq(giftVouchers.id, voucherOrders.giftVoucherId))
+      .where(
+        and(
+          eq(voucherOrders.status, "paid"),
+          isNull(giftVouchers.cancelledAt),
+          gte(voucherPaidAt, bounds.from),
+          lt(voucherPaidAt, bounds.to),
+        ),
+      )
       .all();
     for (const v of vOrders) {
       const direct = resolveMetaCampaignForArrival(parseArrival(v.arrival), index);
+      const buyerFirst = splitFullName(v.buyerName).firstName || null;
       const match =
         direct.campaignId || direct.isUnassignedMeta
           ? direct
-          : resolvePerson(null, v.buyerEmail, v.buyerPhone, v.paidAt ?? v.createdAt);
+          : personIndex.resolvePerson({
+              clientId: v.purchaserClientId ?? null,
+              email: v.buyerEmail,
+              phone: v.buyerPhone,
+              firstName: buyerFirst,
+              saleAtMs: Number(v.at),
+            });
       creditSale(match, v.valueCents / 100);
     }
 
-    // ── 4. Desk treatments, clinic packages & Stripe/GoCardless memberships ─
+    // 4. Desk treatments, clinic packages & Stripe/GoCardless memberships
     const payRows = tdb
       .select({
         id: payments.id,
@@ -646,14 +586,21 @@ export function ownResultsDetailed(
       if (!isRevenueMethod(p.paymentMethod) || !(p.amountEur > 0)) continue;
       if (offerPaymentIds.has(p.id) || (p.notes ?? "").startsWith("Online:")) continue;
       const contact = clientContactById.get(p.clientId);
-      const match = resolvePerson(p.clientId, contact?.email, contact?.phone, p.createdAt.getTime());
+      const match = personIndex.resolvePerson({
+        clientId: p.clientId,
+        email: contact?.email,
+        phone: contact?.phone,
+        firstName: contact?.firstName,
+        saleAtMs: p.createdAt.getTime(),
+      });
       creditSale(match, p.amountEur);
     }
 
-    // ── 5. Desk gift vouchers (staff-created, not cancelled) ───────────────
+    // 5. Desk gift vouchers (staff-created, not cancelled)
     const deskVouchers = tdb
       .select({
         purchaserClientId: giftVouchers.purchaserClientId,
+        purchaserName: giftVouchers.purchaserName,
         purchaserEmail: giftVouchers.purchaserEmail,
         purchaserPhone: giftVouchers.purchaserPhone,
         valueEur: giftVouchers.valueEur,
@@ -671,16 +618,18 @@ export function ownResultsDetailed(
       .all();
     for (const dv of deskVouchers) {
       const contact = dv.purchaserClientId != null ? clientContactById.get(dv.purchaserClientId) : undefined;
-      const match = resolvePerson(
-        dv.purchaserClientId,
-        dv.purchaserEmail ?? contact?.email,
-        dv.purchaserPhone ?? contact?.phone,
-        dv.createdAt.getTime(),
-      );
+      const purchaserFirst = contact?.firstName ?? (splitFullName(dv.purchaserName).firstName || null);
+      const match = personIndex.resolvePerson({
+        clientId: dv.purchaserClientId,
+        email: dv.purchaserEmail ?? contact?.email,
+        phone: dv.purchaserPhone ?? contact?.phone,
+        firstName: purchaserFirst,
+        saleAtMs: dv.createdAt.getTime(),
+      });
       creditSale(match, dv.valueEur);
     }
 
-    // ── 6. Gym session packs (`client_packages`, non-cancelled) ────────────
+    // 6. Gym session packs (`client_packages`, non-cancelled)
     const gymPacks = tdb
       .select({
         clientId: clientPackages.clientId,
@@ -699,7 +648,13 @@ export function ownResultsDetailed(
     for (const gp of gymPacks) {
       if (!(gp.priceCents > 0)) continue;
       const contact = clientContactById.get(gp.clientId);
-      const match = resolvePerson(gp.clientId, contact?.email, contact?.phone, gp.createdAt.getTime());
+      const match = personIndex.resolvePerson({
+        clientId: gp.clientId,
+        email: contact?.email,
+        phone: contact?.phone,
+        firstName: contact?.firstName,
+        saleAtMs: gp.createdAt.getTime(),
+      });
       creditSale(match, gp.priceCents / 100);
     }
   } catch (err) {

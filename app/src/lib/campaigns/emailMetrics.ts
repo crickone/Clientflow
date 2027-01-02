@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { db, schema } from "@/lib/db";
 import type { Campaign } from "@/lib/db/schema";
-import { NURTURE_TRIGGER_KEY } from "@/lib/automations/nurture";
+import { NURTURE_TRIGGER_KEY } from "@/lib/workflows";
 import { getCampaign as getEmailCampaign } from "@/lib/marketing/campaigns";
 import { getSendStats } from "@/lib/marketing/sendStats";
 import { clickRatePct, openRatePct } from "@/lib/marketing/sendStatsModel";

@@ -2,10 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { guard } from "@/lib/api/guard";
 import { getCurrentMembership } from "@/lib/auth";
-import { getBusinessProfile } from "@/lib/businessProfile";
-import { syncCallToDiary } from "@/lib/calls/calendarSync";
-import { sendCallInviteEmails } from "@/lib/calls/inviteEmail";
-import { createCallRoom, getCallForTenant, listCallsForTenant } from "@/lib/calls/store";
+import { createCall, listCallsForTenant } from "@/lib/calls";
 
 export const dynamic = "force-dynamic";
 
@@ -43,60 +40,26 @@ export async function POST(req: NextRequest) {
     body = {};
   }
 
-  let businessName = m.tenant.name;
-  try {
-    businessName = getBusinessProfile().businessName || m.tenant.name;
-  } catch {
-    // fallback to tenant name
-  }
-
-  const scheduledFor =
-    typeof body.scheduledFor === "number" && Number.isFinite(body.scheduledFor) && body.scheduledFor > 0
-      ? Math.round(body.scheduledFor)
-      : null;
-
-  let call = createCallRoom({
+  const res = await createCall({
     tenantId: m.tenant.id,
-    businessName,
-    title: typeof body.title === "string" ? body.title : scheduledFor ? "Scheduled Call" : "Quick Call",
-    description: typeof body.description === "string" ? body.description : "",
+    tenantName: m.tenant.name,
+    userId: m.user.id,
     hostName: (m.user.name || m.user.email).trim(),
     hostEmail: m.user.email,
+    title: typeof body.title === "string" ? body.title : undefined,
+    description: typeof body.description === "string" ? body.description : undefined,
     recordEnabled: body.recordEnabled !== false,
     guestAllowed: body.guestAllowed !== false,
-    scheduledFor,
-    durationMin: typeof body.durationMin === "number" ? body.durationMin : scheduledFor ? 30 : null,
+    scheduledFor: typeof body.scheduledFor === "number" ? body.scheduledFor : null,
+    durationMin: typeof body.durationMin === "number" ? body.durationMin : undefined,
     invitedEmails: Array.isArray(body.invitedEmails)
       ? body.invitedEmails.filter((x): x is string => typeof x === "string")
       : [],
+    sendInvites: Boolean(body.sendInvites),
     linkedClientId: typeof body.linkedClientId === "number" ? body.linkedClientId : null,
     linkedLeadId: typeof body.linkedLeadId === "number" ? body.linkedLeadId : null,
+    joinBase: { headers: req.headers },
   });
 
-  const proto = req.headers.get("x-forwarded-proto") || "https";
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "app.adonisagent.ie";
-  const joinUrl = `${proto}://${host}/meet/${call.code}`;
-
-  if (call.scheduledFor) {
-    syncCallToDiary({ call, joinUrl, userId: m.user.id });
-    call = getCallForTenant(m.tenant.id, call.code) ?? call;
-  }
-
-  let invitesSent = 0;
-  let inviteError: string | null = null;
-  if (body.sendInvites && call.invitedEmails.length > 0) {
-    const res = await sendCallInviteEmails({
-      tenantId: m.tenant.id,
-      call,
-      emails: call.invitedEmails,
-      senderName: (m.user.name || m.user.email).trim(),
-      senderEmail: m.user.email,
-      joinUrl,
-      kind: "invite",
-    });
-    invitesSent = res.sent;
-    inviteError = res.sent === 0 ? res.lastError : null;
-  }
-
-  return NextResponse.json({ ok: true, call, joinUrl, invitesSent, inviteError });
+  return NextResponse.json({ ok: true, ...res });
 }

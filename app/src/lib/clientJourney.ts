@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
+import { clientJourneyActorSuffix } from "@/lib/activity";
 import { db } from "@/lib/db";
 import {
   appointments,
@@ -105,7 +106,7 @@ export function getClientJourney(clientId: number): JourneyEvent[] {
       const at = toMs(e.at);
       if (at === null || e.fromStageId === null) continue; // the entry stage is the first contact itself
       const to = stageName.get(e.toStageId) ?? "another stage";
-      const who = e.actor === "automation" ? "automatically" : e.actor === "system" ? "" : "by the team";
+      const who = clientJourneyActorSuffix(e.actor);
       events.push({ at, kind: "stage", title: `Moved to ${to}${who ? ` ${who}` : ""}`, detail: `From ${stageName.get(e.fromStageId) ?? "a previous stage"}` });
     }
     for (const m of db.select().from(leadMessages).where(inArray(leadMessages.leadId, leadIds)).all()) {

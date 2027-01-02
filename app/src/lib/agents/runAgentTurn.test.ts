@@ -114,8 +114,8 @@ const requireLocal = createRequire(import.meta.url);
   // the lead with a real stageId and to build a realistic fake tool_use
   // input below; getTenantDbById already runs TENANT_MIGRATIONS (seeding
   // pipeline_stages), same as tools.sales.test.ts.
-  const { resolveEntryStageIdOnConn } =
-    requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+  const { pipelineWith } =
+    requireLocal("../pipeline") as typeof import("../pipeline");
   const { runAgentTurn, boundToolResultText, MAX_TOOL_RESULT_CHARS } =
     requireLocal("./runAgentTurn") as typeof import("./runAgentTurn");
   const { MODELS } =
@@ -223,7 +223,7 @@ const requireLocal = createRequire(import.meta.url);
     // ════════════════════════════════════════════════════════════════════
     // 1. THE SAFETY PROPERTY: a WRITE tool_use is collected, never executed
     // ════════════════════════════════════════════════════════════════════
-    const entryStageId = resolveEntryStageIdOnConn(db)!;
+    const entryStageId = pipelineWith({ db }).resolveEntryStageId()!;
     const leadRow = db
       .insert(leads)
       .values({ firstName: "Ada", lastName: "Tester", phone: "0851234567", email: "ada@example.com", stageId: entryStageId })

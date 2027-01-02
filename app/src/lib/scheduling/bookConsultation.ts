@@ -1,19 +1,16 @@
 import "server-only";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { appointments, leads, therapies } from "@/lib/db/schema";
+import { appointments, leads } from "@/lib/db/schema";
 import { clientName, findOrCreateClient, findSameClient } from "@/lib/people/clients";
 import { copyLeadCustomFieldsToClient } from "@/lib/customFields/store";
 import { firstNameKey } from "@/lib/people/samePersonModel";
 import { appointmentStatusDates } from "@/lib/statusDates";
-import { onAppointmentBooked } from "@/lib/pipeline/stage";
+import { onAppointmentBooked } from "@/lib/pipeline";
 import { fireTrigger } from "@/lib/automations";
 import { sendAppointmentConfirmation } from "@/lib/appointments/notifications";
-import { formatAppointmentDay, isFutureAppointment } from "@/lib/appointments/notificationsModel";
-import { getTenantLocale } from "@/lib/locale/regionStore";
-import { zonedTimeToUtc } from "@/lib/leadFlows/sendingWindow";
-import { emitWorkflowEvent } from "@/lib/workflows/events";
+import { emitAppointmentWorkflowEvent } from "@/lib/appointments/workflowEvents";
 import { consultationConfig } from "./availability";
 import { check } from "./bookingRules";
 import { dayPlan } from "./bookingRulesRepo";
@@ -178,47 +175,7 @@ export function bookConsultation(input: BookInput): BookResult {
     // Send instant booking confirmation (WhatsApp first, email fallback) with
     // the 12-hour cancellation policy, matching bookAppointment().
     void sendAppointmentConfirmation(result.appointmentId);
-    try {
-      const nowMs = Date.now();
-      const tz = getTenantLocale().timeZone;
-      const apptEpochMs =
-        /^\d{4}-\d{2}-\d{2}$/.test(result.date) && /^\d{2}:\d{2}$/.test(result.startTime)
-          ? zonedTimeToUtc(result.date, result.startTime, tz)
-          : NaN;
-      const isFuture =
-        tz === "Europe/Dublin"
-          ? isFutureAppointment(result.date, result.startTime, nowMs)
-          : Number.isFinite(apptEpochMs) && apptEpochMs > nowMs - 15 * 60_000;
-      if (isFuture) {
-        const therapyNames =
-          config.therapyIds.length > 0
-            ? db
-                .select({ name: therapies.name })
-                .from(therapies)
-                .where(inArray(therapies.id, config.therapyIds))
-                .all()
-                .map((t) => t.name)
-                .join(" + ")
-            : "";
-        void emitWorkflowEvent({
-          type: "appointment.booked",
-          clientId: result.clientId,
-          leadId: lead.id,
-          therapyIds: config.therapyIds,
-          entityKey: `appointment:${result.appointmentId}`,
-          context: {
-            appointmentId: result.appointmentId,
-            eventAt: Number.isFinite(apptEpochMs) ? apptEpochMs : null,
-            treatment: therapyNames || "Consultation",
-            appointmentDay: formatAppointmentDay(result.date),
-            appointmentTime: result.startTime,
-            depositLine: "",
-          },
-        });
-      }
-    } catch (err) {
-      console.error(`[workflows] consultation appointment.booked emit failed for #${result.appointmentId}:`, err);
-    }
+    emitAppointmentWorkflowEvent(result.appointmentId, "booked", { leadId: lead.id });
   }
   return result;
 }

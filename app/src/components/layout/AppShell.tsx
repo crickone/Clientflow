@@ -14,7 +14,7 @@ import { WorkspaceSubPanel } from "@/components/layout/WorkspaceSubPanel";
 import {
   buildSubPanelForWorkspace,
   resolveActiveWorkspace,
-} from "@/lib/ui/workspaceNav";
+} from "@/lib/ui/navigation";
 import { AdonisMark } from "@/components/ui/AdonisMark";
 import { Logo } from "@/components/ui/Logo";
 import { VocabProvider } from "@/components/providers/VocabProvider";
@@ -285,6 +285,7 @@ export function AppShell({
         tenantSlug={tenantSlug}
         vocab={vocab}
         featureFlags={featureFlags}
+        showSetup={showSetup}
         onToggleCopilot={activeTenantId ? toggleCopilot : undefined}
       />
       <div

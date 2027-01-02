@@ -6,7 +6,8 @@ import { db } from "@/lib/db";
 import { appointments, packages, payments, sessions, settings, therapies, type Appointment } from "@/lib/db/schema";
 import { localDateAndTime } from "@/lib/adonis/morningBriefModel";
 import { logActivity } from "@/lib/queries";
-import { onAppointmentStatus } from "@/lib/pipeline/stage";
+import { onAppointmentStatus } from "@/lib/pipeline";
+import { emitAppointmentWorkflowEvent } from "./workflowEvents";
 import { receiptsForCompletedAppointment } from "@/lib/receipts/email";
 import { appointmentStatusDates } from "@/lib/statusDates";
 
@@ -362,10 +363,11 @@ export async function autoCompleteDueAppointments(
       // non-fatal
     }
     try {
-      onAppointmentStatus(row.id, "completed");
+      onAppointmentStatus(res.appointment.clientId, "completed", `${res.appointment.date} at ${res.appointment.startTime}`);
     } catch (err) {
       console.error("[pipeline] auto-complete status hook failed:", err);
     }
+    emitAppointmentWorkflowEvent(row.id, "completed");
   }
   return completed;
 }

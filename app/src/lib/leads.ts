@@ -5,12 +5,18 @@ import { activityLog, leadMessages, leadSourceRefs, leads, pipelineStages, type 
 import type { MessageMedia } from "./inbox/mediaModel";
 import { normalizePhone } from "./whatsapp/phone";
 import { splitFullName } from "./humanName";
-import { listStages, resolveEntryStageId, resolveStageIdByRole } from "./pipeline/stageRepo";
-import { recordStageEvent, type StageActor } from "./pipeline/stageEvents";
-import { defaultPipelineId, getPipeline } from "./pipeline/pipelineRepo";
-import { enrolLeadInNurture, enrolLeadInSequence, sequenceEnabled } from "./automations/nurture";
-import { emitWorkflowEvent } from "./workflows/events";
-import { stopLeadSequenceWorkflowRuns } from "./workflows/engine";
+import {
+  currentStageRecord,
+  defaultPipelineId,
+  getPipeline,
+  listStages,
+  placeLead,
+  resolveEntryStageId,
+  resolveStageIdByRole,
+  writeStageId,
+  type StageActor,
+} from "./pipeline";
+import { emitAutomationEvent, stopAutomations } from "./workflows";
 import { getCurrentTenantDb } from "./db/tenant";
 import { getCallFlow } from "./voice/flow";
 import { enqueueCall } from "./voice/queue";
@@ -21,19 +27,17 @@ import { setLeadMarketingConsent } from "./leadFlows/consent";
 import { defaultAssigneeForNewLead } from "./leadFlows/assignment";
 import { alertNewLead } from "./leadFlows/alerts";
 import type { ConsentSource } from "./leadFlows/consentModel";
-import { currentStageRecord, stageColumns, writeStageId } from "./pipeline/stage";
 import { notifyCrmStage } from "./pipeline/crmStage";
 import { logActivity } from "./queries";
-import { emailKey, findSamePerson, firstNamesCompatible, phoneTail, type PersonKeys } from "./people/samePersonModel";
+import { emailKey, findSamePerson, firstNamesCompatible, type PersonKeys } from "./people/samePersonModel";
 import { DM_LEAD_SOURCES, SAME_ENQUIRY_WINDOW_MS } from "./leads/sameEnquiryModel";
 import { enquirySourceLabel, isContactDerivedRef, isPairedReenquiry, isParkedColumn, reenquiryMove } from "./leads/reenquiryModel";
-import { stopFlows } from "./leadFlows/runs";
-import { applyColumnEntry } from "./leadFlows/columnEntry";
 import { LEAD_IMPORT_SOURCE } from "./leadImport";
+import { mergeArrivalJson, phoneSuffixLikeSql } from "./attribution";
 
 export type LeadStatus = "new" | "contacted" | "replied" | "booked" | "lost";
 
-import { parseArrival, pickBetterArrival, type Arrival } from "@/lib/arrival";
+import { isUntraced, type Arrival } from "@/lib/arrival";
 
 export interface NormalizedLeadInput {
   source?: string;
@@ -187,8 +191,7 @@ export function upsertLead(input: NormalizedLeadInput, opts: { skipRecentDmLeads
   const same = findSamePersonLead({ firstName, email: input.email, phone: input.phone }, { skipRecentDmLeads: opts.skipRecentDmLeads === true });
   if (same) return reuseSamePersonLead(same, input, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 
-  const stage = input.inboxOnly ? null : entryStage(pipelineId);
-  const lead = insertLead({
+  let lead = insertLead({
     source,
     sourceLeadId,
     campaign: nz(input.campaign),
@@ -202,7 +205,6 @@ export function upsertLead(input: NormalizedLeadInput, opts: { skipRecentDmLeads
     arrival: input.arrival ? JSON.stringify(input.arrival) : null,
     assignedUserId: input.inboxOnly ? null : defaultAssigneeForNewLead(),
     pipelineId,
-    ...(stage ? { stageId: stage.id } : {}),
     inboxOnly: input.inboxOnly === true,
   });
   const consentSource: ConsentSource | null =
@@ -217,9 +219,14 @@ export function upsertLead(input: NormalizedLeadInput, opts: { skipRecentDmLeads
             : "form";
   if (consentSource) recordIntakeConsent(lead.id, consentSource, { liftUnsubscribe: false });
   if (!lead.inboxOnly) {
+    placeLead(lead.id, { entry: true }, {
+      pipelineId,
+      actor: input.actor ?? "system",
+      automations: "none",
+      logActivity: false,
+    });
+    lead = getLead(lead.id) ?? lead;
     welcomeLead(lead, input.actor);
-    // A lead-ads lead's first column is its first conversion-lead stage (pipeline/crmStage.ts).
-    notifyCrmStage(lead.id, stage);
   }
   return { lead, created: true, reopened: false, samePerson: false };
 }
@@ -265,11 +272,8 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
     fillLeadContact(id, { firstName: nz(firstName), lastName: nz(lastName), email: nz(input.email), phone: nz(input.phone) });
     const patch: Partial<typeof leads.$inferInsert> = {};
     if (same.clientId == null && input.clientId != null) patch.clientId = input.clientId;
-    if (input.arrival) {
-      const better = pickBetterArrival(parseArrival(same.arrival), input.arrival);
-      const nextJson = better ? JSON.stringify(better) : null;
-      if (nextJson && nextJson !== same.arrival) patch.arrival = nextJson;
-    }
+    const nextArrival = mergeArrivalJson(same.arrival, input.arrival);
+    if (nextArrival) patch.arrival = nextArrival;
     if (Object.keys(patch).length) {
       db.update(leads).set({ ...patch, updatedAt: new Date() }).where(eq(leads.id, id)).run();
     }
@@ -282,37 +286,28 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
     const alreadyWonHere = onThisBoard && !same.inboxOnly && curStage?.role != null && WON_ROLES.has(curStage.role);
 
     if ((onThisBoard || canMoveFromOtherBoard) && wonStageId != null && !alreadyWonHere) {
-      stopFlows(id, "voucher sale", "all");
-      try {
-        stopLeadSequenceWorkflowRuns(id, "Voucher sale");
-      } catch (err) {
-        console.error(`[leads] could not stop workflow runs on voucher sale for lead #${id}:`, err);
-      }
-      const fromStageId = same.inboxOnly ? null : same.stageId;
-      db.update(leads)
-        .set({
-          inboxOnly: false,
-          pipelineId,
+      placeLead(id, wonStageId, {
+        pipelineId,
+        actor: "system",
+        automations: "stop_only",
+        logActivity: true,
+        note: `Bought a gift voucher online: moved to ${wonStage?.name ?? "Sale"}`,
+        reason: "voucher sale",
+        patch: {
           campaign: nz(input.campaign) ?? same.campaign,
           ...(same.source === "checkout" ? { source, sourceLeadId } : {}),
           assignedUserId: same.assignedUserId ?? defaultAssigneeForNewLead(),
-          ...stageColumns(wonStageId, wonStage),
           ...(same.status === "lost" ? { status: "new" as const } : {}),
           importQuiet: true,
-          updatedAt: new Date(),
-        })
-        .where(eq(leads.id, id))
-        .run();
-      recordStageEvent(db, { leadId: id, pipelineId, fromStageId, toStageId: wonStageId, actor: "system" });
-      if (wonStage) notifyCrmStage(id, wonStage);
-      void logActivity("pipeline.stage", `Bought a gift voucher online: moved to ${wonStage?.name ?? "Sale"}`, { leadId: id });
+        },
+      });
     } else if (same.source === "checkout") {
       recordSourceRef(source, sourceLeadId, id);
     }
     return { lead: getLead(id) ?? same, created: false, reopened: false, samePerson: true };
   }
 
-  const lead = insertLead({
+  let lead = insertLead({
     source,
     sourceLeadId,
     campaign: nz(input.campaign),
@@ -325,16 +320,117 @@ export function upsertVoucherSaleLead(input: VoucherSaleLeadInput): UpsertLeadRe
     arrival: input.arrival ? JSON.stringify(input.arrival) : null,
     assignedUserId: defaultAssigneeForNewLead(),
     pipelineId,
-    ...(wonStageId != null ? stageColumns(wonStageId, wonStage) : {}),
     inboxOnly: false,
     importQuiet: true,
     ...(input.clientId != null ? { clientId: input.clientId } : {}),
     ...(input.createdAt ? { createdAt: input.createdAt } : {}),
   });
   if (wonStageId != null) {
-    recordStageEvent(db, { leadId: lead.id, pipelineId, fromStageId: null, toStageId: wonStageId, actor: "system" });
+    placeLead(lead.id, wonStageId, {
+      pipelineId,
+      actor: "system",
+      automations: "none",
+      logActivity: false,
+      touchUpdatedAt: false,
+    });
+    lead = getLead(lead.id) ?? lead;
   }
   return { lead, created: true, reopened: false, samePerson: false };
+}
+
+export interface OnlineBookingLeadInput {
+  bookingId: number;
+  clientId: number;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  therapyInterest?: string | null;
+  campaign?: string | null;
+  notes?: string | null;
+  arrival?: Arrival | null;
+}
+
+/**
+ * Attribute a public self-booking to the buyer's lead card (by linked clientId
+ * or Same person), upgrading its arrival if stronger. When no lead exists yet,
+ * creates a quiet card placed in the booked stage only when the arrival is
+ * traced (so organic returning clients do not clutter the board).
+ */
+export function upsertOnlineBookingLead(input: OnlineBookingLeadInput): { lead: Lead | null; created: boolean } {
+  const source = "booking";
+  const sourceLeadId = `booking:${input.bookingId}`;
+
+  const existingByClient = db
+    .select()
+    .from(leads)
+    .where(eq(leads.clientId, input.clientId))
+    .orderBy(desc(leads.id))
+    .get();
+  const existing =
+    existingByClient ??
+    findSamePersonLead({ firstName: input.firstName, email: input.email, phone: input.phone });
+
+  if (existing) {
+    const patch: Partial<typeof leads.$inferInsert> = {};
+    if (existing.clientId == null) patch.clientId = input.clientId;
+    const nextArrival = mergeArrivalJson(existing.arrival, input.arrival);
+    if (nextArrival) patch.arrival = nextArrival;
+    if (Object.keys(patch).length > 0) {
+      db.update(leads).set({ ...patch, updatedAt: new Date() }).where(eq(leads.id, existing.id)).run();
+    }
+    recordSourceRef(source, sourceLeadId, existing.id);
+    if (existing.inboxOnly) {
+      const pipeId = existing.pipelineId ?? defaultPipelineId();
+      const bookedStageId = resolveStageIdByRole("booked", pipeId);
+      if (bookedStageId != null) {
+        placeLead(existing.id, bookedStageId, {
+          pipelineId: pipeId,
+          actor: "system",
+          automations: "stop_only",
+          logActivity: false,
+          reason: "online booking",
+        });
+      }
+    }
+    return { lead: getLead(existing.id) ?? existing, created: false };
+  }
+
+  if (!input.arrival || isUntraced(input.arrival)) {
+    return { lead: null, created: false };
+  }
+
+  const pipeId = defaultPipelineId();
+  const bookedStageId = resolveStageIdByRole("booked", pipeId) ?? resolveEntryStageId(pipeId);
+  let lead = insertLead({
+    source,
+    sourceLeadId,
+    campaign: nz(input.campaign) ?? "Online booking",
+    firstName: nz(input.firstName),
+    lastName: nz(input.lastName),
+    email: nz(input.email),
+    phone: nz(input.phone),
+    therapyInterest: nz(input.therapyInterest),
+    notes: nz(input.notes),
+    rawPayload: null,
+    arrival: JSON.stringify(input.arrival),
+    assignedUserId: defaultAssigneeForNewLead(),
+    clientId: input.clientId,
+    pipelineId: pipeId,
+    inboxOnly: false,
+    importQuiet: true,
+  });
+  if (bookedStageId != null) {
+    placeLead(lead.id, bookedStageId, {
+      pipelineId: pipeId,
+      actor: "system",
+      automations: "none",
+      logActivity: false,
+      touchUpdatedAt: false,
+    });
+    lead = getLead(lead.id) ?? lead;
+  }
+  return { lead, created: true };
 }
 
 export interface CorporateOutreachLeadInput {
@@ -382,27 +478,37 @@ export function upsertCorporateOutreachLead(input: CorporateOutreachLeadInput): 
     recordSourceRef(source, sourceLeadId, id);
 
     if (same.inboxOnly) {
-      db.update(leads)
-        .set({
-          inboxOnly: false,
-          pipelineId,
-          campaign: nz(input.campaign) ?? same.campaign,
-          assignedUserId: same.assignedUserId ?? defaultAssigneeForNewLead(),
-          ...(stage ? stageColumns(stage.id, stage) : {}),
-          importQuiet: true,
-          updatedAt: new Date(),
-        })
-        .where(eq(leads.id, id))
-        .run();
       if (stage) {
-        recordStageEvent(db, { leadId: id, pipelineId, fromStageId: null, toStageId: stage.id, actor });
+        placeLead(id, stage.id, {
+          pipelineId,
+          actor,
+          automations: "none",
+          logActivity: false,
+          patch: {
+            campaign: nz(input.campaign) ?? same.campaign,
+            assignedUserId: same.assignedUserId ?? defaultAssigneeForNewLead(),
+            importQuiet: true,
+          },
+        });
+      } else {
+        db.update(leads)
+          .set({
+            inboxOnly: false,
+            pipelineId,
+            campaign: nz(input.campaign) ?? same.campaign,
+            assignedUserId: same.assignedUserId ?? defaultAssigneeForNewLead(),
+            importQuiet: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(leads.id, id))
+          .run();
       }
       return { lead: getLead(id) ?? same, created: false, reopened: true, samePerson: true };
     }
     return { lead: getLead(id) ?? same, created: false, reopened: false, samePerson: true };
   }
 
-  const lead = insertLead({
+  let lead = insertLead({
     source,
     sourceLeadId,
     campaign: nz(input.campaign),
@@ -415,13 +521,19 @@ export function upsertCorporateOutreachLead(input: CorporateOutreachLeadInput): 
     arrival: null,
     assignedUserId: defaultAssigneeForNewLead(),
     pipelineId,
-    ...(stage ? stageColumns(stage.id, stage) : {}),
     inboxOnly: false,
     importQuiet: true,
     ...(input.createdAt ? { createdAt: input.createdAt } : {}),
   });
   if (stage) {
-    recordStageEvent(db, { leadId: lead.id, pipelineId, fromStageId: null, toStageId: stage.id, actor });
+    placeLead(lead.id, stage.id, {
+      pipelineId,
+      actor,
+      automations: "none",
+      logActivity: false,
+      touchUpdatedAt: false,
+    });
+    lead = getLead(lead.id) ?? lead;
   }
   return { lead, created: true, reopened: false, samePerson: false };
 }
@@ -437,7 +549,7 @@ export function upsertImportedLead(input: ImportedLeadInput, bulk: ImportBulk): 
   if (same) return fillFromImport(same, input, bulk, { firstName, lastName });
 
   const { place } = bulk;
-  const lead = insertLead({
+  let lead = insertLead({
     source: LEAD_IMPORT_SOURCE,
     sourceLeadId: null,
     campaign: nz(input.campaign),
@@ -451,16 +563,22 @@ export function upsertImportedLead(input: ImportedLeadInput, bulk: ImportBulk): 
     arrival: null,
     assignedUserId: place.assigneeId,
     pipelineId: place.pipelineId,
-    // The chosen column, written as the board's stage writer writes it (pipeline/stage.ts stageColumns).
-    ...stageColumns(place.stage.id, place.stage),
     inboxOnly: false,
     ...(bulk.followUps ? {} : { importQuiet: true }),
     ...(input.clientId != null ? { clientId: input.clientId } : {}),
     ...(input.createdAt ? { createdAt: input.createdAt } : {}),
   });
-  placeImportedLead(lead, null, input.actor, bulk);
-  // A lead-ads lead's first column is its first conversion-lead stage. A backdated import older than 7 days is not sent.
-  notifyCrmStage(lead.id, place.stage, input.createdAt ? input.createdAt.getTime() : undefined);
+  const startColumnFlow = bulk.followUps && place.stage.id !== place.entryStageId;
+  placeLead(lead.id, place.stage.id, {
+    pipelineId: place.pipelineId,
+    actor: input.actor ?? "system",
+    at: input.createdAt ? input.createdAt.getTime() : undefined,
+    automations: startColumnFlow ? "full" : "none",
+    logActivity: false,
+    touchUpdatedAt: false,
+  });
+  lead = getLead(lead.id) ?? lead;
+  startImportedEntryFollowUps(lead, bulk);
   return { lead, created: true, reopened: false, samePerson: false };
 }
 
@@ -506,59 +624,39 @@ function fillFromImport(
   let reopened = false;
   if (existing.inboxOnly) {
     const { place } = bulk;
-    const [onBoardNow] = db
-      .update(leads)
-      .set({
-        inboxOnly: false,
-        pipelineId: place.pipelineId,
-        ...stageColumns(place.stage.id, place.stage),
+    const startColumnFlow = bulk.followUps && place.stage.id !== place.entryStageId;
+    placeLead(id, place.stage.id, {
+      pipelineId: place.pipelineId,
+      actor: input.actor ?? "system",
+      automations: startColumnFlow ? "full" : "none",
+      logActivity: false,
+      patch: {
         assignedUserId: existing.assignedUserId ?? place.assigneeId,
         ...(bulk.followUps ? {} : { importQuiet: true }),
-        updatedAt: new Date(),
-      })
-      .where(eq(leads.id, id))
-      .returning()
-      .all();
-    if (onBoardNow) placeImportedLead(onBoardNow, existing.stageId, input.actor, bulk);
-    if (onBoardNow) notifyCrmStage(id, place.stage);
+      },
+    });
+    const onBoardNow = getLead(id);
+    if (onBoardNow) startImportedEntryFollowUps(onBoardNow, bulk);
     reopened = true;
   }
   return { lead: getLead(id) ?? existing, created: false, reopened, samePerson: true, filled: filled || reopened };
 }
 
 /**
- * An imported lead just put on the board: its column in the stage history,
- * and, only when the import asked for follow-ups, what a new lead in that
- * column starts. In the entry column: the call flow and the new-lead
- * sequence (as welcomeLead). In another column: that column's own flow, if
- * it has one. Never the new-lead alerts: the import sends one summary.
+ * When a lead-list import asked for follow-ups and landed in the entry column:
+ * start the call flow and new-lead sequence (non-entry columns already ran
+ * through Pipeline stage transitions via placeLead).
  */
-function placeImportedLead(lead: Lead, fromStageId: number | null, actor: StageActor | undefined, bulk: ImportBulk): void {
-  if (lead.stageId == null) return;
-  recordStageEvent(db, { leadId: lead.id, pipelineId: lead.pipelineId, fromStageId, toStageId: lead.stageId, actor: actor ?? "system" });
+function startImportedEntryFollowUps(lead: Lead, bulk: ImportBulk): void {
   if (!bulk.followUps) return;
-  const { stage, entryStageId } = bulk.place;
-  if (lead.stageId === entryStageId) {
-    enrolInCallFlow(lead);
-    enrolInNurture(lead, { enquiry: true });
-    void emitWorkflowEvent({
-      type: "lead.created",
-      leadId: lead.id,
-      source: lead.source,
-      campaign: lead.campaign,
-      isEnquiry: true,
-    });
-    return;
-  }
-  try {
-    applyColumnEntry(lead.id, stage, "system");
-  } catch (err) {
-    console.error(`[leads] follow-up flow for imported lead #${lead.id} not started:`, err);
-  }
-  void emitWorkflowEvent({
-    type: "lead.stage_changed",
+  if (lead.stageId !== bulk.place.entryStageId) return;
+  enrolInCallFlow(lead);
+  void emitAutomationEvent({
+    type: "lead.created",
     leadId: lead.id,
-    stage,
+    source: lead.source,
+    campaign: lead.campaign,
+    isEnquiry: true,
   });
 }
 
@@ -639,24 +737,16 @@ export function reenquireLead(leadId: number, input: NormalizedLeadInput): Upser
   return reuseSamePersonLead(existing, { ...input, inboxOnly: false }, { source, sourceLeadId, firstName, lastName, pipelineId, boardAsked });
 }
 
-/** Phone digits in SQL: the stored number with its usual separators taken out. */
-const phoneDigitsSql = sql`replace(replace(replace(replace(replace(replace(coalesce(${leads.phone}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '/', '')`;
-
-/**
- * The existing lead that is the same person (lib/people/samePersonModel.ts),
- * or undefined. Leads on the board are preferred over Inbox-only
- * conversations, then the newest.
- */
 export function findSamePersonLead(
   want: { firstName?: string | null; email?: string | null; phone?: string | null },
   opts: { skipRecentDmLeads?: boolean; excludeId?: number; pipelineIdOrInboxOnly?: number; now?: number } = {},
 ): Lead | undefined {
   const email = emailKey(want.email);
-  const tail = phoneTail(want.phone);
-  if (!email && !tail) return undefined;
+  const phoneSql = phoneSuffixLikeSql(leads.phone, want.phone);
+  if (!email && !phoneSql) return undefined;
   const conds: SQL[] = [];
   if (email) conds.push(sql`lower(trim(${leads.email})) = ${email}`);
-  if (tail) conds.push(sql`${phoneDigitsSql} like ${`%${tail}`}`);
+  if (phoneSql) conds.push(phoneSql);
   const now = opts.now ?? Date.now();
   const rows = db
     .select()
@@ -700,11 +790,8 @@ function reuseSamePersonLead(
   fillLeadContact(id, { firstName: nz(ctx.firstName), lastName: nz(ctx.lastName), email: nz(input.email), phone: nz(input.phone) });
   const blanks: Partial<typeof leads.$inferInsert> = {};
   if (!nz(existing.therapyInterest) && nz(input.therapyInterest)) blanks.therapyInterest = nz(input.therapyInterest);
-  if (input.arrival) {
-    const better = pickBetterArrival(parseArrival(existing.arrival), input.arrival);
-    const nextJson = better ? JSON.stringify(better) : null;
-    if (nextJson && nextJson !== existing.arrival) blanks.arrival = nextJson;
-  }
+  const nextArrival = mergeArrivalJson(existing.arrival, input.arrival);
+  if (nextArrival) blanks.arrival = nextArrival;
   if (Object.keys(blanks).length) db.update(leads).set(blanks).where(eq(leads.id, id)).run();
   if (input.marketingConsent && existing.marketingConsentAt == null) recordIntakeConsent(id, input.marketingConsent, { liftUnsubscribe: false });
 
@@ -765,12 +852,7 @@ function reuseSamePersonLead(
   adoptEnquiryRef(lead, ctx.source, ctx.sourceLeadId, { tellMeta: false });
   // Its parked flows end here (Long-term nurture, a lost lead's last messages):
   // the entry column's flow and the new-lead sequence start below.
-  stopFlows(id, "enquired again", "all");
-  try {
-    stopLeadSequenceWorkflowRuns(id, "Enquired again");
-  } catch (err) {
-    console.error(`[leads] could not stop workflow runs on re-enquiry for lead #${id}:`, err);
-  }
+  stopAutomations({ kind: "contact", leadId: id, scope: "all" }, "Enquired again");
 
   db.update(leads)
     .set({
@@ -793,17 +875,17 @@ function reuseSamePersonLead(
   const asEnquiry = { ...moved, source: ctx.source };
   // The call flow as for a new lead; a call already queued for them is not queued twice (lib/voice/queue.ts).
   enrolInCallFlow(moved);
-  enrolInNurture(asEnquiry);
   if (asEnquiry.source !== "corporate_outreach") {
     const isEnquiry =
       Boolean(asEnquiry.campaign) &&
       !["landing", "offer", "checkout", "voucher"].includes(asEnquiry.source ?? "");
-    void emitWorkflowEvent({
+    void emitAutomationEvent({
       type: "lead.created",
       leadId: moved.id,
       source: asEnquiry.source,
       campaign: asEnquiry.campaign,
       ...(isEnquiry ? { isEnquiry: true } : {}),
+      reopened: true,
     });
   }
   notifyNewLead(asEnquiry, input.actor, { again: true });
@@ -843,16 +925,12 @@ function entryStageName(pipelineId: number, stageId: number): string {
  * history, the call flow, its follow-up sequence, and the team told.
  */
 function welcomeLead(lead: Lead, actor?: StageActor): void {
-  if (lead.stageId != null) {
-    recordStageEvent(db, { leadId: lead.id, pipelineId: lead.pipelineId, fromStageId: null, toStageId: lead.stageId, actor: actor ?? "system" });
-  }
   enrolInCallFlow(lead);
-  enrolInNurture(lead);
   if (lead.source !== "corporate_outreach") {
     const isEnquiry =
       Boolean(lead.campaign) &&
       !["landing", "offer", "checkout", "voucher"].includes(lead.source ?? "");
-    void emitWorkflowEvent({
+    void emitAutomationEvent({
       type: "lead.created",
       leadId: lead.id,
       source: lead.source,
@@ -885,53 +963,21 @@ export function addToPipeline(leadId: number, actor: StageActor = "user"): { lea
   if (!cur) return null;
   if (!cur.inboxOnly) return { lead: cur, added: false };
   const pipelineId = getPipeline(cur.pipelineId) ? cur.pipelineId : defaultPipelineId();
-  const stageId = cur.stageId ?? resolveEntryStageId(pipelineId) ?? null;
-  const [lead] = db
-    .update(leads)
-    .set({ inboxOnly: false, pipelineId, stageId, assignedUserId: cur.assignedUserId ?? defaultAssigneeForNewLead(), createdAt: cur.stageId == null ? new Date() : cur.createdAt, updatedAt: new Date() })
-    .where(eq(leads.id, leadId))
-    .returning()
-    .all();
+  placeLead(leadId, cur.stageId ?? undefined, {
+    pipelineId,
+    restorePreviousStage: true,
+    actor,
+    automations: "none",
+    logActivity: false,
+    patch: {
+      assignedUserId: cur.assignedUserId ?? defaultAssigneeForNewLead(),
+      ...(cur.stageId == null ? { createdAt: new Date() } : {}),
+    },
+  });
+  const lead = getLead(leadId) ?? cur;
   // A card taken off the board and put back keeps its history; a new one is welcomed.
   if (cur.stageId == null) welcomeLead(lead, actor);
-  // On the board: in a stage again (a lead-ads lead tells Meta, pipeline/crmStage.ts).
-  if (stageId != null) notifyCrmStage(leadId, listStages(pipelineId).find((s) => s.id === stageId));
   return { lead, added: true };
-}
-
-/**
- * Start the campaign nurture sequence for a lead that came in on a campaign.
- * Same shape and reasoning as enrolInCallFlow below: every source of a lead
- * funnels through upsertLead, and the sequence is the SAME for every
- * campaign, so the one place to start it is here. Only leads with a campaign
- * qualify -- a walk-in added by hand is not in a campaign funnel. Fail-soft:
- * the lead is the money path, the follow-up is not.
- */
-function enrolInNurture(lead: Lead, opts: { enquiry?: boolean } = {}): void {
-  try {
-    // Corporate outreach prospects are handled via 1-to-1 B2B outreach, never consumer nurture.
-    if (lead.source === "corporate_outreach") return;
-    if (!opts.enquiry) {
-      // A campaign landing-page sign-up has its own sequence; a buyer is a
-      // customer, not a lead to chase.
-      if (lead.source === "landing") return void enrolLeadInNurture(lead);
-      // A buyer is a customer; an unfinished checkout has its own sequence
-      // (lib/offers/fulfil.ts recoverAbandonedCheckout, lib/vouchers/fulfil.ts).
-      if (lead.source === "offer" || lead.source === "checkout" || lead.source === "voucher") return;
-    }
-    // An enquiry (website form, Facebook lead ad, a public form, or a lead
-    // posted in with a campaign) gets the New lead sequence when the business
-    // has switched it on, and the campaign sequence as before when not. A
-    // walk-in typed in by hand is neither, so nothing is sent to them. An
-    // imported list whose follow-ups were asked for (opts.enquiry) is treated
-    // as enquiries.
-    const enquiry = opts.enquiry === true || ["website", "facebook", "form"].includes(lead.source ?? "") || Boolean(lead.campaign);
-    if (!enquiry) return;
-    if (sequenceEnabled("new_lead")) enrolLeadInSequence(lead, "new_lead");
-    else if (lead.campaign) enrolLeadInNurture(lead);
-  } catch (err) {
-    console.error(`[leads] nurture enrolment failed for lead #${lead.id}:`, err);
-  }
 }
 
 /**

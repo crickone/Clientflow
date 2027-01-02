@@ -3,11 +3,12 @@ import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+import type { TenantDb } from "@/lib/db/tenant";
 import { payments } from "@/lib/db/schema";
 
 /**
  * How many purchases a client has made, for the lead's move (one = won, two
- * = repeat customer, lib/pipeline/stage.ts onPaymentRecorded).
+ * = repeat customer, lib/pipeline/index.ts onPaymentRecorded & recomputeLapsed).
  *
  * One money event is one purchase, however many payment rows it wrote
  * (lib/money/record.ts): a package part-paid by a gift voucher is a voucher
@@ -17,8 +18,11 @@ import { payments } from "@/lib/db/schema";
  * logged by hand). A €0 row (a session paid from a prepaid package) is no
  * purchase.
  */
-export function purchaseCount(clientId: number): number {
-  const row = db
+export function purchaseCount(
+  clientId: number,
+  conn: Pick<TenantDb, "select"> = db,
+): number {
+  const row = conn
     .select({
       n: sql<number>`count(distinct case
         when ${payments.appointmentId} is not null then 'a' || ${payments.appointmentId}

@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search } from "lucide-react";
 
-import { ADONIS_LINK, DASHBOARD_LINK, NAV_GROUPS, NAV_TOP, PALETTE_SUB_GROUPS } from "./Sidebar";
-import { buildCommands, filterCommands, type CommandContext } from "@/lib/ui/commands";
+import { filterCommands, type CommandContext } from "@/lib/ui/commands";
+import { buildWorkspaceCommands } from "@/lib/ui/navigation";
 import { SHORTCUTS } from "@/lib/ui/shortcuts";
 
 /**
@@ -45,13 +45,7 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
-  const commands = useMemo(() => {
-    const flat = buildCommands([ADONIS_LINK, DASHBOARD_LINK, ...NAV_TOP, ...NAV_GROUPS, ...PALETTE_SUB_GROUPS], ctx);
-    // De-duplicate by href: a destination that appears in two groups should be
-    // one row, not two identical ones the user has to choose between.
-    const seen = new Set<string>();
-    return flat.filter((c) => (seen.has(c.href) ? false : (seen.add(c.href), true)));
-  }, [ctx]);
+  const commands = useMemo(() => buildWorkspaceCommands(ctx), [ctx]);
 
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
 

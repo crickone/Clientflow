@@ -112,8 +112,8 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(tdb.select().from(schema.leads).where(eq(schema.leads.sourceLeadId, `checkout:${offerId}:done@example.ie`)).all().length, 0);
 
       // Buying stops the chase.
-      const nurture = requireLocal("../automations/nurture") as typeof import("../automations/nurture");
-      nurture.cancelSequences(lead!.id, ["checkout_abandoned"]);
+      const { stopAutomations } = requireLocal("../workflows") as typeof import("../workflows");
+      stopAutomations({ kind: "contact", leadId: lead!.id, scope: "checkout_only" }, "stopped");
       assert.equal(tdb.select().from(schema.automationQueue).where(and(eq(schema.automationQueue.leadId, lead!.id), eq(schema.automationQueue.status, "queued"))).all().length, 0);
 
       // ── one card per buyer ──

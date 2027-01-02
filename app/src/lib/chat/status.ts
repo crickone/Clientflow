@@ -2,7 +2,7 @@ import "server-only";
 
 import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { findClientMessageByProviderId, setClientMessageStatus } from "@/lib/clientMessages";
-import { onWhatsAppDeliveryFailed } from "@/lib/leadFlows/undelivered";
+import { emitAutomationEvent } from "@/lib/workflows";
 import { findLeadMessageByProviderId, setLeadMessageStatus } from "@/lib/leads";
 import type { MessageStatus } from "@/lib/whatsapp/types";
 
@@ -21,9 +21,12 @@ export async function deliveryUpdated(u: { providerMessageId: string; status: Me
   }
   if (u.status === "failed") {
     try {
-      await onWhatsAppDeliveryFailed(boundTenantId() ?? getCurrentTenant().id, u.providerMessageId);
+      await emitAutomationEvent(
+        { type: "whatsapp.delivery_failed", providerMessageId: u.providerMessageId },
+        { tenantId: boundTenantId() ?? getCurrentTenant().id },
+      );
     } catch (err) {
-      console.error("[lead flows] undelivered handling failed:", err);
+      console.error("[automations] undelivered handling failed:", err);
     }
   }
 }

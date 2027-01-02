@@ -7,7 +7,7 @@ import { runWithTenant } from "@/lib/db/tenant";
 import { conversationThread } from "@/lib/conversation";
 import { addMessage, getLead } from "@/lib/leads";
 import { currentStageRecord, setStageToId } from "@/lib/pipeline/stage";
-import { listStages, listAllStagesOnConn } from "@/lib/pipeline/stageRepo";
+import { listStages, pipelineWith } from "@/lib/pipeline";
 import { leadPipelineId } from "@/lib/pipeline/pipelineRepo";
 import { sendReply } from "@/lib/chat";
 import { draftFollowup } from "@/lib/ai/draftFollowup";
@@ -237,7 +237,7 @@ export function listLeadsTool(ctx: ToolContext, input: Record<string, unknown>):
   // Every board's stages: the list spans pipelines, and a stage NAME (what
   // the model asks by) exists once per board, so a name filter matches the
   // same-named stage on every board.
-  const stages = listAllStagesOnConn(db);
+  const stages = pipelineWith({ db }).listAllStages();
   const stageNameById = new Map(stages.map((s) => [s.id, s.name]));
   const stageArg = typeof input.stage === "string" ? input.stage : "";
   const stageIds = stageArg ? stages.filter((s) => s.name === stageArg).map((s) => s.id) : [];

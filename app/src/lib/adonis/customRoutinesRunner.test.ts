@@ -31,7 +31,7 @@ const requireLocal = createRequire(import.meta.url);
   const { controlSqlite } = requireLocal("../db/control") as typeof import("../db/control");
   const { getTenantDbById } = requireLocal("../db/tenant") as typeof import("../db/tenant");
   const { agentConversations, leads } = requireLocal("../db/schema") as typeof import("../db/schema");
-  const { resolveEntryStageIdOnConn } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+  const { pipelineWith } = requireLocal("../pipeline") as typeof import("../pipeline");
   const store = requireLocal("./customRoutinesStore") as typeof import("./customRoutinesStore");
   const runner = requireLocal("./customRoutinesRunner") as typeof import("./customRoutinesRunner");
 
@@ -55,7 +55,7 @@ const requireLocal = createRequire(import.meta.url);
 
   try {
     const db = getTenantDbById(tid);
-    const entryStageId = resolveEntryStageIdOnConn(db)!;
+    const entryStageId = pipelineWith({ db }).resolveEntryStageId()!;
     const leadRow = db
       .insert(leads)
       .values({ firstName: "Nora", lastName: "Lead", phone: "0871112222", stageId: entryStageId })

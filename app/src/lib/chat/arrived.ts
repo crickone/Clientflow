@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { leads, socialContacts, type Client } from "@/lib/db/schema";
-import { parseArrival, pickBetterArrival, type Arrival as VisitArrival } from "@/lib/arrival";
+import { parseArrival, type Arrival as VisitArrival } from "@/lib/arrival";
+import { upgradeLeadArrival } from "@/lib/attribution";
 import { boundTenantId, getCurrentTenant } from "@/lib/db/tenant";
 import { AiCapError } from "@/lib/ai/usage";
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
@@ -291,11 +292,7 @@ async function whatsAppArrived(a: WhatsAppArrival): Promise<Arrived> {
       if (name) fillLeadContact(lead.id, splitFullName(name));
     }
     if (adArrival) {
-      const better = pickBetterArrival(parseArrival(lead.arrival), adArrival);
-      const nextJson = better ? JSON.stringify(better) : null;
-      if (nextJson && nextJson !== lead.arrival) {
-        db.update(leads).set({ arrival: nextJson, updatedAt: new Date() }).where(eq(leads.id, lead.id)).run();
-      }
+      upgradeLeadArrival(lead.id, adArrival, { currentArrival: lead.arrival });
     }
   }
   const owner: ChatOwner = { type: "lead", id: lead.id };
@@ -387,14 +384,7 @@ async function dmArrived(a: DmArrival): Promise<Arrived | null> {
     contact = findContact(a.channel, a.customerId, a.page.pageId);
     if (!contact) return null;
   } else if (!a.echo && dmAdArrival && contact.ownerType === "lead") {
-    const existingLead = db.select({ arrival: leads.arrival }).from(leads).where(eq(leads.id, contact.ownerId)).get();
-    if (existingLead) {
-      const better = pickBetterArrival(parseArrival(existingLead.arrival), dmAdArrival);
-      const nextJson = better ? JSON.stringify(better) : null;
-      if (nextJson && nextJson !== existingLead.arrival) {
-        db.update(leads).set({ arrival: nextJson, updatedAt: new Date() }).where(eq(leads.id, contact.ownerId)).run();
-      }
-    }
+    upgradeLeadArrival(contact.ownerId, dmAdArrival);
   }
 
   // A lead whose chat its client owns: the message goes on the client

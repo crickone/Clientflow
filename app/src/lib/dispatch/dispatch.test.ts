@@ -55,7 +55,8 @@ const requireLocal = createRequire(import.meta.url);
   const email = requireLocal("../marketing/schedule") as typeof import("../marketing/schedule");
   const { createCampaign: createEmailCampaign, getCampaign: getEmailCampaign } =
     requireLocal("../marketing/campaigns") as typeof import("../marketing/campaigns");
-  const nurture = requireLocal("../automations/nurture") as typeof import("../automations/nurture");
+  const automations = requireLocal("../workflows") as typeof import("../workflows");
+  const { listQueuedForLead } = requireLocal("../leadFlows/runs") as typeof import("../leadFlows/runs");
   const { upsertLead } = requireLocal("../leads") as typeof import("../leads");
   const { setStageToId } = requireLocal("../pipeline/stage") as typeof import("../pipeline/stage");
   const { resolveStageIdByRole } = requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
@@ -151,7 +152,7 @@ const requireLocal = createRequire(import.meta.url);
 
       // ── nurture sequence ──
       const lead = upsertLead({ source: "landing", campaign: "Summer", firstName: "Aoife", email: "aoife@example.com" }).lead;
-      const queued = nurture.listQueuedForLead(lead.id);
+      const queued = listQueuedForLead(lead.id);
       assert.equal(queued.length, 3, "the default three-message sequence is queued at enrolment");
       const t0 = queued[0].dueAt.getTime();
       assert.ok(Math.abs(t0 - Date.now()) < 5_000, "the first message is due now");
@@ -161,28 +162,28 @@ const requireLocal = createRequire(import.meta.url);
       assert.equal(queued[0].sendTo, "aoife@example.com");
 
       const noEmail = upsertLead({ source: "landing", campaign: "Summer", firstName: "Nobody" }).lead;
-      assert.equal(nurture.listQueuedForLead(noEmail.id).length, 0, "no email address, nothing queued");
+      assert.equal(listQueuedForLead(noEmail.id).length, 0, "no email address, nothing queued");
       const noCampaign = upsertLead({ source: "manual", firstName: "Walk", email: "walk@example.com" }).lead;
-      assert.equal(nurture.listQueuedForLead(noCampaign.id).length, 0, "a lead with no campaign is not nurtured");
+      assert.equal(listQueuedForLead(noCampaign.id).length, 0, "a lead with no campaign is not nurtured");
 
       // Only the due message is attempted; it fails here (no provider) and is logged as such.
-      const sent = await nurture.dispatchDueAutomationQueue(tid, Date.now() + 60_000);
-      assert.equal(sent, 0);
+      const tickRes = await automations.tickAutomations(tid, { now: Date.now() + 60_000 });
+      assert.equal(tickRes.legacyMessagesSent, 0);
       const afterRun = db.select().from(schema.automationQueue).where(eq(schema.automationQueue.leadId, lead.id)).all();
       assert.deepEqual(afterRun.map((r) => r.status).sort(), ["failed", "queued", "queued"].sort(), "one attempted, two still waiting");
-      const logged = db.select().from(schema.automationLog).where(eq(schema.automationLog.triggerKey, nurture.NURTURE_TRIGGER_KEY)).all();
+      const logged = db.select().from(schema.automationLog).where(eq(schema.automationLog.triggerKey, automations.NURTURE_TRIGGER_KEY)).all();
       assert.equal(logged.length, 1, "the attempt is in the Sent log");
       assert.equal(logged[0].status, "failed");
       assert.equal(logged[0].sentTo, "aoife@example.com");
 
       // A lost lead drops out of the sequence.
       setStageToId(lead.id, resolveStageIdByRole("lost")!);
-      assert.equal(nurture.listQueuedForLead(lead.id).length, 0, "marking the lead lost cancels what was queued");
+      assert.equal(listQueuedForLead(lead.id).length, 0, "marking the lead lost cancels what was queued");
 
       // The operator can switch the sequence off.
-      db.insert(schema.automationTriggers).values({ key: nurture.NURTURE_TRIGGER_KEY, enabled: false }).run();
+      db.insert(schema.automationTriggers).values({ key: automations.NURTURE_TRIGGER_KEY, enabled: false }).run();
       const later = upsertLead({ source: "landing", campaign: "Summer", firstName: "Off", email: "off@example.com" }).lead;
-      assert.equal(nurture.listQueuedForLead(later.id).length, 0, "a disabled trigger enrols nobody");
+      assert.equal(listQueuedForLead(later.id).length, 0, "a disabled trigger enrols nobody");
     });
 
     // ── scheduled blog posts go live ON THE MINUTE TICK ──

@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, asc, eq, gte, ne } from "drizzle-orm";
 
-import { claimDailyRun, controlDb, getCronState, isWeeklyDue, resetDailyClaim, setCronState } from "@/lib/db/control";
+import { controlDb, getCronState, isWeeklyDue, setCronState } from "@/lib/db/control";
 import { purgeOldVisitorHashes } from "@/lib/analytics/pageViews";
 import { checkpointAllOpenConnections, getTenantDbById, runWithTenant } from "@/lib/db/tenant";
 import { isWhatsAppConfiguredForTenant } from "@/lib/whatsapp/config";
@@ -13,8 +13,7 @@ import { applyShortcodes, DEFAULT_MESSAGES, isMessageLive, type Channel } from "
 import { getBusinessProfileForTenant } from "@/lib/businessProfile";
 import { listAllExercisesForBackfill, selectExercisesNeedingVideo, setExerciseVideoUrl } from "@/lib/exerciseLibrary";
 import { getThemeForTenant } from "@/lib/settings";
-import { seedMarketingSite } from "@/lib/cms/seedMarketingSite";
-import { syncBundledSites } from "@/lib/cms/syncBundledSite";
+import { getBackgroundRunner } from "@/lib/jobs/runner";
 import { renderEmailShell, sendEmailForTenant, textToParagraphs } from "@/lib/email";
 import { searchExerciseVideoDetailed } from "@/lib/youtube";
 import { publishDueScheduledPosts } from "@/lib/cms/blog";
@@ -407,80 +406,24 @@ export async function runDailyAutomations(): Promise<{ tenants: number; birthday
   return { tenants: list.length, birthdaysSent, videosFilled, postsPublished, tenantsPurged };
 }
 
-// ── In-process daily timer ────────────────────────────────────────────────────
-
-let started = false;
-let running = false;
+// In-process daily timer on the shared Background runner
 
 /**
- * Start the once-a-day scheduler (self-started on server import).
- * Runs from 08:00 UTC; a persisted last-run date makes it idempotent.
+ * Arm the once-a-day scheduler on the shared Background runner (runs from
+ * 08:00 UTC with an atomic daily claim-with-retry, `.unref()`-safe timers, and
+ * best-effort WAL checkpointing after each claimed pass).
  */
 export function startScheduler(): void {
-  const g = globalThis as { __adonisDailyScheduler?: boolean };
-  if (started || g.__adonisDailyScheduler) return;
-  started = true;
-  g.__adonisDailyScheduler = true;
-
-  const tick = async () => {
-    if (running) return; // don't overlap a long run (video backfill can take minutes)
-    const now = new Date();
-    if (now.getUTCHours() < 8) return; // send from 08:00 UTC onwards
-    const today = now.toISOString().slice(0, 10);
-    // Atomic claim (Batch 6a, improvement-plan-2026-08.md Theme E4) replaces
-    // the old read-then-write guard: on a single instance this behaves
-    // identically, but it also makes a future 2nd replica safe — only ONE
-    // caller can ever win "last_daily_run" for `today`, so two processes
-    // racing this tick can't both proceed.
-    if (!claimDailyRun("last_daily_run", today)) return;
-    running = true;
-    try {
-      await recordJobRun("daily_automations", "Daily automations", runDailyAutomations);
-      // Claim already marks today done (claimDailyRun wrote it above) — a
-      // SUCCESSFUL run leaves it as-is, same as the old "only setCronState on
-      // success" behaviour.
-    } catch (err) {
-      console.error("[scheduler] daily run failed; will retry next tick:", err);
-      // Preserve Batch 1's retry-on-failure: release the claim so the next
-      // tick (or, on a future 2nd replica, another instance) retries today
-      // instead of being wrongly skipped by an already-claimed-but-failed day.
-      resetDailyClaim("last_daily_run");
-    } finally {
-      running = false;
-    }
-
-    // Best-effort daily WAL maintenance (Batch 6a, Theme E5): runs once per
-    // WON claim (i.e. at most once/day per instance), regardless of whether
-    // the automations above succeeded — independent housekeeping, not part
-    // of "the job" that retries on failure. Never called from a request
-    // path (this is the in-process timer tick, not a route handler).
-    try {
+  if (process.env.NEXT_PHASE === "phase-production-build") return;
+  getBackgroundRunner().start({
+    key: "daily_automations",
+    label: "Daily automations",
+    schedule: { kind: "interval", intervalMs: 30 * 60_000, initialDelayMs: 60_000 },
+    dailyClaim: { cronKey: "last_daily_run", minHourUtc: 8 },
+    recordPolicy: "always",
+    run: () => runDailyAutomations(),
+    afterClaim: () => {
       checkpointAllOpenConnections();
-    } catch (err) {
-      console.error("[scheduler] WAL checkpoint pass failed:", err);
-    }
-  };
-
-  setTimeout(() => void tick(), 60_000); // once shortly after boot
-  setInterval(() => void tick(), 30 * 60_000); // then every 30 min
-}
-
-// Self-start on first server-side import (the root layout imports this module for
-// its side effect). Skipped during the production build. `started` guards against
-// duplicate timers across the many modules that touch the scheduler.
-if (process.env.NEXT_PHASE !== "phase-production-build") {
-  const gBoot = globalThis as { __adonisDailySchedulerBooted?: boolean };
-  if (!gBoot.__adonisDailySchedulerBooted) {
-    gBoot.__adonisDailySchedulerBooted = true;
-    startScheduler();
-    // Ensure the platform's own AdonisAgent marketing site exists in the operator
-    // tenant on boot (create-if-missing; ships its HTML in the build). Runs once
-    // here rather than in a tick so the preview is ready immediately after deploy.
-    seedMarketingSite();
-    // Publish any bespoke client site whose pages ship in this build. A deploy
-    // otherwise updates the app and a site's images while leaving its PAGES on
-    // whatever the last import left behind. Content-hash gated, and it never
-    // overwrites a page somebody edited in Studio.
-    syncBundledSites();
-  }
+    },
+  });
 }

@@ -1713,8 +1713,25 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       type TEXT NOT NULL,
       message TEXT NOT NULL,
       meta TEXT,
+      actor TEXT,
+      lead_id INTEGER,
+      client_id INTEGER,
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
     );
+  `);
+  {
+    const actCols = new Set(
+      (sqlite.prepare("PRAGMA table_info(activity_log)").all() as { name: string }[]).map((c) => c.name),
+    );
+    if (!actCols.has("actor")) sqlite.exec("ALTER TABLE activity_log ADD COLUMN actor TEXT");
+    if (!actCols.has("lead_id")) sqlite.exec("ALTER TABLE activity_log ADD COLUMN lead_id INTEGER");
+    if (!actCols.has("client_id")) sqlite.exec("ALTER TABLE activity_log ADD COLUMN client_id INTEGER");
+    sqlite.exec(`
+      CREATE INDEX IF NOT EXISTS idx_activity_log_lead_created ON activity_log(lead_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_activity_log_client_created ON activity_log(client_id, created_at);
+    `);
+  }
+  sqlite.exec(`
 
     CREATE INDEX IF NOT EXISTS idx_appointments_date ON appointments(date);
     CREATE INDEX IF NOT EXISTS idx_appointments_client ON appointments(client_id);
@@ -4343,11 +4360,23 @@ export function ensureTenantTables(sqlite: BetterSqlite3): void {
       summary     TEXT NOT NULL DEFAULT '',
       output_json TEXT,
       error       TEXT,
+      provider_message_id TEXT,
       executed_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_workflow_step_logs_run ON workflow_step_logs(run_id, executed_at);
     CREATE INDEX IF NOT EXISTS idx_workflow_step_logs_wf_step ON workflow_step_logs(workflow_id, step_id);
   `);
+  {
+    const logCols = new Set(
+      (sqlite.prepare("PRAGMA table_info(workflow_step_logs)").all() as { name: string }[]).map((c) => c.name),
+    );
+    if (!logCols.has("provider_message_id")) {
+      sqlite.exec("ALTER TABLE workflow_step_logs ADD COLUMN provider_message_id TEXT");
+    }
+    sqlite.exec(
+      "CREATE INDEX IF NOT EXISTS idx_workflow_step_logs_provider ON workflow_step_logs(provider_message_id)",
+    );
+  }
 
   // Additive unified Cardio & Circuit columns for existing tenant DBs.
   for (const [table, defs] of [

@@ -77,8 +77,8 @@ const requireLocal = createRequire(import.meta.url);
   // openTenantDb) — migration "0002-seed-pipeline-stages" seeds the 9
   // canonical stages, so no extra seeding call is needed here; this import is
   // only to resolve real stage ids/names for the fixtures + assertions below.
-  const { listStagesOnConn, resolveEntryStageIdOnConn } =
-    requireLocal("../pipeline/stageRepo") as typeof import("../pipeline/stageRepo");
+  const { pipelineWith } =
+    requireLocal("../pipeline") as typeof import("../pipeline");
 
   // ── scratch tenant (control row + a real tenant DB file, so
   // getTenantDbById() resolves it, ensureTenantTables() gives us real
@@ -124,8 +124,9 @@ const requireLocal = createRequire(import.meta.url);
     // time this returns. Resolve the "New lead"/"Hot lead" stages (by role,
     // not by hardcoded position) for the fixtures below.
     const db = getTenantDbById(tid);
-    const stages = listStagesOnConn(db);
-    const entryStageId = resolveEntryStageIdOnConn(db)!;
+    const pipe = pipelineWith({ db });
+    const stages = pipe.listStages();
+    const entryStageId = pipe.resolveEntryStageId()!;
     const hotStage = stages.find((s) => s.role === "engaged")!;
     assert.ok(entryStageId, "the migration seeded a role:new stage (New lead)");
     assert.ok(hotStage, "the migration seeded a role:engaged stage (Hot lead)");

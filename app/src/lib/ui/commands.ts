@@ -22,6 +22,7 @@ export interface NavLinkLike {
   tenants?: string[];
   mode?: "appointments" | "timetable";
   labelKey?: string;
+  onlyWhenShowSetup?: boolean;
 }
 export interface NavGroupLike {
   label: string;
@@ -41,6 +42,8 @@ export interface CommandContext {
   vocab?: Record<string, string>;
   /** Mirrors the layout's own module gate: false hides the destination entirely. */
   pathAllowed?: (href: string) => boolean;
+  /** When explicitly false, hides setup-only routes such as `/setup`. */
+  showSetup?: boolean;
 }
 
 export interface Command {
@@ -64,7 +67,9 @@ export function buildCommands(entries: NavEntryLike[], ctx: CommandContext, trai
     }
     if (!modeAllows(entry.mode, ctx.mode)) continue;
     if (entry.tenants && !entry.tenants.includes(ctx.tenantSlug)) continue;
-    if (ctx.pathAllowed && !ctx.pathAllowed(entry.href)) continue;
+    if ((entry.onlyWhenShowSetup || entry.href === "/setup") && ctx.showSetup === false) continue;
+    const cleanHref = entry.href.includes("?") ? entry.href.slice(0, entry.href.indexOf("?")) : entry.href;
+    if (ctx.pathAllowed && !ctx.pathAllowed(cleanHref)) continue;
 
     const label = (entry.labelKey && ctx.vocab?.[entry.labelKey]) || entry.label;
     out.push({ href: entry.href, label, group: trail.join(" › ") });

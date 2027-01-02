@@ -120,6 +120,7 @@ export function UnifiedInbox({
   initialView = null,
   connected,
   isAdmin,
+  timeZone = "Europe/Dublin",
 }: {
   items: InboxItem[];
   memberLabel: string;
@@ -131,6 +132,8 @@ export function UnifiedInbox({
   /** Which messaging channels this account has set up. */
   connected: { whatsapp: boolean; meta: boolean; google: boolean };
   isAdmin: boolean;
+  /** Tenant IANA time zone for chronological grouping headings. */
+  timeZone?: string;
 }) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
@@ -479,11 +482,11 @@ export function UnifiedInbox({
     }
     const by = new Map<MacroTimeGroup, InboxItem[]>();
     for (const i of visible) {
-      const g = macroTimeGroup(i.at, nowMs);
+      const g = macroTimeGroup(i.at, nowMs, timeZone);
       by.set(g, [...(by.get(g) ?? []), i]);
     }
     return MACRO_GROUP_ORDER.filter((g) => by.has(g)).map((g) => [g, by.get(g)!] as const);
-  }, [visible, priorityMode, prioritySort, nowMs]);
+  }, [visible, priorityMode, prioritySort, nowMs, timeZone]);
 
   const selectedUnread = items.filter((i) => selected.has(i.key) && markable(i)).length;
   const viewUnread = visible.filter(markable);
